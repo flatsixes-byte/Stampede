@@ -1,0 +1,55 @@
+<!--
+  Data generator fields. Each <custom-field> binds a token to a generator.
+  Short class names refer to org.stressframework.datagen.fields; use a
+  fully qualified name for your own ParseField classes.
+  Remove seed="..." for different data on every run.
+-->
+<config>
+  <custom-fields seed="12345">
+    <custom-field>
+      <class>SequenceField</class>
+      <token>__ORDER_ID__</token>
+      <start>1</start>
+      <format>ORD-%08d</format>
+    </custom-field>
+    <custom-field>
+      <class>NameField</class>
+      <token>__NAME__</token>
+    </custom-field>
+    <custom-field>
+      <class>EmailField</class>
+      <token>__EMAIL__</token>
+    </custom-field>
+    <custom-field>
+      <class>IntegerField</class>
+      <token>__QUANTITY__</token>
+      <min>1</min>
+      <max>100</max>
+    </custom-field>
+    <custom-field>
+      <class>WordListField</class>
+      <token>__STATUS__</token>
+      <words><word>NEW</word><word>PAID</word><word>SHIPPED</word><word>CANCELLED</word></words>
+    </custom-field>
+    <custom-field>
+      <class>YesNoField</class>
+      <token>__GIFT__</token>
+      <use_boolean>true</use_boolean>
+    </custom-field>
+    <custom-field>
+      <class>DateTimeField</class>
+      <token>__ORDER_DATE__</token>
+      <field_type>range_variable</field_type>
+      <range_before_current_time>2592000000</range_before_current_time>
+      <format_string>yyyy-MM-dd'T'HH:mm:ss.SSS</format_string>
+      <timezone>UTC</timezone>
+      <append_offset>false</append_offset>
+    </custom-field>
+    <custom-field>
+      <class>PathField</class>
+      <token>__CATEGORY__</token>
+      <min>1</min><max>3</max>
+      <words><word>home</word><word>garden</word><word>tools</word><word>kitchen</word></words>
+    </custom-field>
+  </custom-fields>
+</config>

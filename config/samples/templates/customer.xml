@@ -1,0 +1,7 @@
+<customer id="NNNNNNNN">
+  <name>__NAME__</name>
+  <email>__EMAIL__</email>
+  <account>AAA-NNNN</account>
+  <since>__ORDER_DATE__</since>
+  <newsletter>__GIFT__</newsletter>
+</customer>

@@ -1,0 +1,381 @@
+/*
+ * Copyright 2003-2026 Larry Ratcliff
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+ * this file except in compliance with the License. You may obtain a copy of the
+ * License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed
+ * under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+ * CONDITIONS OF ANY KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations under the License.
+ */
+package org.stressframework.telemetry;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.UnsupportedEncodingException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentSkipListMap;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import org.stressframework.command.CommandHandler;
+import org.stressframework.command.CommandProcessor;
+import org.stressframework.util.TimeUtils;
+
+/**
+ * A small HTTP dashboard over telemetry data.
+ *
+ * <p>Pages:
+ * <ul>
+ *   <li>{@code /} - index</li>
+ *   <li>{@code /StressManager} - the {@code StressManager.*} keys</li>
+ *   <li>{@code /TelemetryList} - one row per test thread ({@code testthread.<id>.<field>})</li>
+ *   <li>{@code /Telemetry} - every key, optionally filtered with {@code ?prefix=}</li>
+ *   <li>{@code /TelemetryItem?item=key} - a single value as text/plain</li>
+ *   <li>{@code /telemetry.json} - every key as JSON, for scripts and graphs</li>
+ * </ul>
+ *
+ * <p>The watcher either observes an in-process {@link TelemetryServer}
+ * directly or connects to a remote one through a {@link TelemetryReader}.
+ */
+public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
+
+  public static final int DEFAULT_PORT = 26669;
+  public static final int DEFAULT_REFRESH_SECONDS = 30;
+
+  private final Map<String, String> telemetryData = new ConcurrentSkipListMap<>();
+  private final TelemetryServer localServer;
+  private final String telemetryHost;
+  private final int telemetryPort;
+  private TelemetryReader reader;
+  private HttpServer httpServer;
+  private int httpPort = DEFAULT_PORT;
+  private volatile int refreshSeconds = DEFAULT_REFRESH_SECONDS;
+  private String title = "Stampede";
+  private String localHostName = "localhost";
+  private boolean initialized = false;
+
+  /** Watches a telemetry server running in this JVM. */
+  public TelemetryWatcher(TelemetryServer server) {
+    this.localServer = server;
+    this.telemetryHost = null;
+    this.telemetryPort = server.getPort();
+  }
+
+  /** Watches a remote telemetry server. */
+  public TelemetryWatcher(String host, int port) {
+    this.localServer = null;
+    this.telemetryHost = host;
+    this.telemetryPort = port;
+  }
+
+  public void setHttpPort(int port) {
+    if (!initialized) {
+      this.httpPort = port;
+    }
+  }
+
+  public int getHttpPort() {
+    return httpServer != null ? httpServer.getAddress().getPort() : httpPort;
+  }
+
+  public void setRefreshSeconds(int seconds) {
+    this.refreshSeconds = seconds;
+  }
+
+  public void setTitle(String title) {
+    this.title = title;
+  }
+
+  public synchronized void initialize() throws IOException {
+    if (initialized) {
+      return;
+    }
+    try {
+      localHostName = InetAddress.getLocalHost().getHostName();
+    } catch (IOException e) {
+      localHostName = "localhost";
+    }
+
+    if (localServer != null) {
+      telemetryData.putAll(localServer.snapshot());
+      localServer.addLocalObserver(this);
+    } else {
+      reader = new TelemetryReader(telemetryHost, telemetryPort);
+      reader.setReconnectIntervalMillis(10_000L);
+      reader.addTelemetryObserver(this);
+      reader.initialize();
+      reader.start();
+    }
+
+    httpServer = HttpServer.create(new InetSocketAddress(httpPort), 0);
+    httpServer.createContext("/", this::handleIndex);
+    httpServer.createContext("/StressManager", ex -> respondHtml(ex, prefixPage("StressManager", "StressManager.")));
+    httpServer.createContext("/TelemetryList", ex -> respondHtml(ex, threadPage()));
+    httpServer.createContext("/Telemetry", ex -> {
+      String prefix = queryToMap(ex.getRequestURI().getRawQuery()).getOrDefault("prefix", "");
+      respondHtml(ex, prefixPage("Telemetry" + (prefix.isEmpty() ? "" : " - " + prefix), prefix));
+    });
+    httpServer.createContext("/TelemetryItem", this::handleItem);
+    httpServer.createContext("/telemetry.json", this::handleJson);
+    httpServer.start();
+    initialized = true;
+    System.out.println("TelemetryWatcher HTTP server running on port " + getHttpPort());
+  }
+
+  public void shutdown() {
+    if (localServer != null) {
+      localServer.removeLocalObserver(this);
+    }
+    if (reader != null) {
+      reader.shutdown();
+    }
+    if (httpServer != null) {
+      httpServer.stop(1);
+    }
+  }
+
+  @Override
+  public void telemetryEvent(String key, String value) {
+    telemetryData.put(key, value);
+  }
+
+  @Override
+  public void handleCmd(String cmd, String line, PrintWriter out) {
+    if (cmd.equals("ports")) {
+      out.print("TelemetryWatcher " + getHttpPort() + "\r\n");
+    } else if (cmd.equals("help")) {
+      out.print("TelemetryWatcher:\r\nwatcher-refresh <secs>\r\n");
+    } else if (cmd.equals("watcher-refresh")) {
+      String secs = CommandProcessor.arg(line, 1);
+      if (secs != null) {
+        refreshSeconds = Integer.parseInt(secs);
+      }
+      out.print("watcher refresh " + refreshSeconds + "\r\n");
+    }
+  }
+
+  // ---------------------------------------------------------------- pages
+
+  private void handleIndex(HttpExchange ex) throws IOException {
+    if (!"/".equals(ex.getRequestURI().getPath())) {
+      respond(ex, 404, "text/plain", "not found");
+      return;
+    }
+    StringBuilder body = new StringBuilder();
+    body.append("<ul>")
+        .append("<li><a href=\"/TelemetryList\">Active test threads</a></li>")
+        .append("<li><a href=\"/StressManager\">Stress manager state</a></li>")
+        .append("<li><a href=\"/Telemetry\">All telemetry</a></li>")
+        .append("<li><a href=\"/telemetry.json\">All telemetry (JSON)</a></li>")
+        .append("</ul>");
+    respondHtml(ex, page(title + " Telemetry Watcher", body.toString(), false));
+  }
+
+  private String prefixPage(String heading, String prefix) {
+    StringBuilder body = new StringBuilder();
+    body.append(systemInfo());
+    body.append("<table><tr><th>Name</th><th>Value</th></tr>");
+    for (Map.Entry<String, String> e : telemetryData.entrySet()) {
+      if (e.getKey().startsWith(prefix)) {
+        body.append("<tr><td>").append(esc(e.getKey())).append("</td><td>")
+            .append(esc(e.getValue())).append("</td></tr>");
+      }
+    }
+    body.append("</table>");
+    return page(title + " - " + heading, body.toString(), true);
+  }
+
+  private String threadPage() {
+    // testthread.<id>.<field> -> row per id, column per field
+    Map<String, Map<String, String>> rows = new TreeMap<>(TelemetryWatcher::compareIds);
+    Set<String> columns = new LinkedHashSet<>();
+    columns.add("testname");
+    columns.add("testfile");
+    columns.add("counter");
+    columns.add("starttime");
+    for (Map.Entry<String, String> e : telemetryData.entrySet()) {
+      String key = e.getKey();
+      if (!key.startsWith("testthread.")) {
+        continue;
+      }
+      String rest = key.substring("testthread.".length());
+      int dot = rest.indexOf('.');
+      if (dot <= 0) {
+        continue;
+      }
+      String id = rest.substring(0, dot);
+      String field = rest.substring(dot + 1);
+      columns.add(field);
+      rows.computeIfAbsent(id, k -> new HashMap<>()).put(field, e.getValue());
+    }
+
+    StringBuilder body = new StringBuilder();
+    body.append(systemInfo());
+    body.append("<table><tr><th>Thread</th>");
+    for (String c : columns) {
+      body.append("<th>").append(esc(c)).append("</th>");
+    }
+    body.append("</tr>");
+    for (Map.Entry<String, Map<String, String>> row : rows.entrySet()) {
+      body.append("<tr><td>Thread ").append(esc(row.getKey())).append("</td>");
+      for (String c : columns) {
+        body.append("<td>").append(esc(row.getValue().getOrDefault(c, ""))).append("</td>");
+      }
+      body.append("</tr>");
+    }
+    body.append("</table>");
+    return page(title + " - Thread Status", body.toString(), true);
+  }
+
+  private String systemInfo() {
+    return "<p><strong>host:</strong> " + esc(localHostName)
+        + " &nbsp; <strong>time:</strong> " + esc(LocalDateTime.now().format(TimeUtils.ISO_MILLIS))
+        + " &nbsp; <a href=\"/\">index</a></p>";
+  }
+
+  private void handleItem(HttpExchange ex) throws IOException {
+    String item = queryToMap(ex.getRequestURI().getRawQuery()).get("item");
+    String body;
+    if (item == null) {
+      body = "no item provided";
+    } else if (item.equalsIgnoreCase("current_time")) {
+      body = new java.util.Date().toString();
+    } else if (item.equalsIgnoreCase("current_datetime")) {
+      body = LocalDateTime.now().format(TimeUtils.ISO_MILLIS);
+    } else {
+      String v = telemetryData.get(item);
+      body = v != null ? v : "unknown " + item;
+    }
+    ex.getResponseHeaders().set("TelemetryItem", body);
+    respond(ex, 200, "text/plain; charset=utf-8", body);
+  }
+
+  private void handleJson(HttpExchange ex) throws IOException {
+    StringBuilder json = new StringBuilder("{");
+    boolean first = true;
+    for (Map.Entry<String, String> e : telemetryData.entrySet()) {
+      if (!first) {
+        json.append(',');
+      }
+      first = false;
+      json.append('"').append(jsonEsc(e.getKey())).append("\":\"").append(jsonEsc(e.getValue())).append('"');
+    }
+    json.append('}');
+    respond(ex, 200, "application/json", json.toString());
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  private String page(String heading, String body, boolean autoRefresh) {
+    StringBuilder sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
+    if (autoRefresh && refreshSeconds > 0) {
+      sb.append("<meta http-equiv=\"refresh\" content=\"").append(refreshSeconds).append("\">");
+    }
+    sb.append("<title>").append(esc(heading)).append("</title>")
+        .append("<style>body{font-family:sans-serif;margin:2em}table{border-collapse:collapse}")
+        .append("td,th{border:1px solid #ccc;padding:4px 10px;text-align:left}th{background:#eee}</style>")
+        .append("</head><body><h1>").append(esc(heading)).append("</h1>")
+        .append(body).append("</body></html>");
+    return sb.toString();
+  }
+
+  private static void respondHtml(HttpExchange ex, String html) throws IOException {
+    respond(ex, 200, "text/html; charset=utf-8", html);
+  }
+
+  private static void respond(HttpExchange ex, int status, String contentType, String body) throws IOException {
+    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+    ex.getResponseHeaders().set("Content-Type", contentType);
+    ex.sendResponseHeaders(status, bytes.length);
+    try (OutputStream os = ex.getResponseBody()) {
+      os.write(bytes);
+    }
+  }
+
+  private static int compareIds(String a, String b) {
+    try {
+      return Integer.compare(Integer.parseInt(a), Integer.parseInt(b));
+    } catch (NumberFormatException e) {
+      return a.compareTo(b);
+    }
+  }
+
+  static String esc(String s) {
+    if (s == null) {
+      return "";
+    }
+    StringBuilder sb = new StringBuilder(s.length());
+    for (char c : s.toCharArray()) {
+      switch (c) {
+        case '<': sb.append("&lt;"); break;
+        case '>': sb.append("&gt;"); break;
+        case '&': sb.append("&amp;"); break;
+        case '"': sb.append("&quot;"); break;
+        case '\'': sb.append("&#39;"); break;
+        default: sb.append(c);
+      }
+    }
+    return sb.toString();
+  }
+
+  static String jsonEsc(String s) {
+    if (s == null) {
+      return "";
+    }
+    StringBuilder sb = new StringBuilder();
+    for (char c : s.toCharArray()) {
+      if (c == '"' || c == '\\') {
+        sb.append('\\').append(c);
+      } else if (c < 0x20) {
+        sb.append(String.format("\\u%04x", (int) c));
+      } else {
+        sb.append(c);
+      }
+    }
+    return sb.toString();
+  }
+
+  public static Map<String, String> queryToMap(String query) {
+    Map<String, String> result = new HashMap<>();
+    if (query == null || query.isEmpty()) {
+      return result;
+    }
+    for (String param : query.split("&")) {
+      String[] pair = param.split("=", 2);
+      try {
+        String k = URLDecoder.decode(pair[0], "UTF-8");
+        String v = pair.length > 1 ? URLDecoder.decode(pair[1], "UTF-8") : "";
+        result.put(k, v);
+      } catch (UnsupportedEncodingException e) {
+        throw new IllegalStateException(e);
+      }
+    }
+    return result;
+  }
+
+  /** Stand-alone watcher. usage: TelemetryWatcher [telemetryHost] [telemetryPort] [httpPort] */
+  public static void main(String[] args) throws Exception {
+    String host = args.length > 0 ? args[0] : "localhost";
+    int port = args.length > 1 ? Integer.parseInt(args[1]) : TelemetryServer.DEFAULT_PORT;
+    TelemetryWatcher watcher = new TelemetryWatcher(host, port);
+    if (args.length > 2) {
+      watcher.setHttpPort(Integer.parseInt(args[2]));
+    }
+    watcher.initialize();
+    Thread.currentThread().join();
+  }
+}

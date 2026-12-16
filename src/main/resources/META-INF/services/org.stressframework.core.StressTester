@@ -1,0 +1,6 @@
+# Testers listed here are registered automatically. Add your own testers in
+# a file of the same name in your jar.
+org.stressframework.examples.SleepTester
+org.stressframework.examples.HttpTester
+org.stressframework.examples.JdbcTester
+org.stressframework.examples.SampleScheduleTester

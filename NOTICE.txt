@@ -1,0 +1,12 @@
+Stampede
+
+A general-purpose stress and performance test framework.
+
+Copyright 2003-2026 Larry Ratcliff
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party dependencies (fetched by Maven, not bundled in source):
+  - Quartz Scheduler 2.3.2 - Apache License 2.0
+  - SLF4J 1.7.36            - MIT License
+  - JUnit 5 (tests only)    - Eclipse Public License 2.0

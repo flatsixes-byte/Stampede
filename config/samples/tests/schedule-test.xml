@@ -1,0 +1,10 @@
+<!-- Fires every 15 seconds while the load runs. -->
+<stresstest>
+  <testtype>SampleSchedule</testtype>
+  <logfilename>auto</logfilename>
+  <trigger>
+    <interval>15</interval>
+    <start-delay>5</start-delay>
+    <!-- or: <crontab>0 0/5 * * * ?</crontab> -->
+  </trigger>
+</stresstest>

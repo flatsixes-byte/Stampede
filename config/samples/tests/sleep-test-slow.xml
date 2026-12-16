@@ -1,0 +1,13 @@
+<!-- A slower simulated operation, throttled to 10 ops/sec per thread. -->
+<stresstest>
+  <testtype>SleepTester</testtype>
+  <iterations>100</iterations>
+  <rate>10</rate>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>simulated-slow</operation-name>
+  <parameters>
+    <param name="min-latency-ms">50</param>
+    <param name="max-latency-ms">150</param>
+  </parameters>
+</stresstest>

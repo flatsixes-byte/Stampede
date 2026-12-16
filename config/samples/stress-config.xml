@@ -1,0 +1,33 @@
+<!--
+  Sample stress configuration (the HOW). Runs the dependency-free SleepTester
+  so the framework can be tried without a system under test.
+  Run with:  ./run-sample.sh   (sets STRESS_HOME to the project directory)
+-->
+<stress-config>
+  <connect-location>${STRESS_HOME}/config/samples/connectInfo.xml</connect-location>
+  <min-users>2</min-users>
+  <max-users>4</max-users>
+  <total-users>12</total-users>
+  <max-minutes>10</max-minutes>
+  <results-logfile>${STRESS_HOME}/target/stress-results.log</results-logfile>
+
+  <!-- control ports: -1 disables, 0 picks any free port -->
+  <telemetry-port>26667</telemetry-port>
+  <cmd-port>26666</cmd-port>
+  <cmd-bind-address>127.0.0.1</cmd-bind-address>
+  <watcher-port>26669</watcher-port>
+
+  <poll-interval>2</poll-interval>
+  <stats-interval>10</stats-interval>
+  <output-interval>30</output-interval>
+  <validation-threads>2</validation-threads>
+
+  <stress-tests>
+    <test-location>${STRESS_HOME}/config/samples/tests/sleep-test.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/tests/sleep-test-slow.xml</test-location>
+  </stress-tests>
+
+  <schedule-tests>
+    <test-location>${STRESS_HOME}/config/samples/tests/schedule-test.xml</test-location>
+  </schedule-tests>
+</stress-config>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd">
+<properties>
+  <comment>
+    Stampede default properties. Override with -props file.xml.
+
+    stress.extension.N (N = 1, 2, ...) names additional StressTester classes
+    to register, e.g.
+      &lt;entry key="stress.extension.1"&gt;com.acme.stress.OrderTester&lt;/entry&gt;
+    (Testers can also be registered via META-INF/services, or named by their
+    fully qualified class name in a test's &lt;testtype&gt;.)
+  </comment>
+</properties>

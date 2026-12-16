@@ -1,0 +1,135 @@
+/*
+ * Copyright 2003-2026 Larry Ratcliff
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+ * this file except in compliance with the License. You may obtain a copy of the
+ * License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed
+ * under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+ * CONDITIONS OF ANY KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations under the License.
+ */
+package org.stressframework.core;
+
+import org.stressframework.results.ResultsLogEntry;
+
+/**
+ * The easy way to write a tester: implement {@link #runIteration(long)} to
+ * perform one operation against the system under test, and the framework
+ * does the rest.
+ *
+ * <p>{@link #runTest()} runs {@code numloops} x {@code iterations}
+ * operations (stopping early when {@code duration} expires or the thread is
+ * stopped). Each operation is timed, logged pass/fail to the results log,
+ * recorded in the response time stats and counted on telemetry. Optional
+ * {@code rate} throttling and random {@code sleeptime} pauses are applied
+ * between operations.
+ *
+ * <pre>
+ * public class PingTester extends IterativeStressTester {
+ *   public String getTestType() { return "PingTester"; }
+ *   protected boolean runIteration(long i) throws Exception {
+ *     return InetAddress.getByName(testData.getParameter("host")).isReachable(1000);
+ *   }
+ * }
+ * </pre>
+ */
+public abstract class IterativeStressTester extends StressTester {
+
+  private long iterationCount = 0;
+
+  /**
+   * Performs one operation.
+   *
+   * @param iteration a 0-based count of operations performed by this tester
+   * @return true if the operation succeeded; throwing also counts as failure
+   */
+  protected abstract boolean runIteration(long iteration) throws Exception;
+
+  /** Hook: runs once before the first iteration (after {@link #connect()}). */
+  protected void setUp() throws Exception {
+  }
+
+  /** Hook: runs once after the last iteration (before {@link #disconnect()}). */
+  protected void tearDown() {
+  }
+
+  /** The name operations are recorded under in the stats. */
+  protected String getOperationName() {
+    String name = testData == null ? null : testData.getOperationName();
+    return name != null ? name : getTestType();
+  }
+
+  /** Number of operations performed so far. */
+  public long getIterationCount() {
+    return iterationCount;
+  }
+
+  @Override
+  public void runTest() throws Exception {
+    initTelemetry();
+    startRun();
+    String operation = getOperationName();
+    int loops = Math.max(1, testData.getNumOfLoops());
+    int iterations = Math.max(1, testData.getIterations());
+    long duration = testData.getDurationSeconds();
+    long deadline = duration > 0 ? System.currentTimeMillis() + duration * 1000L : Long.MAX_VALUE;
+    double rate = testData.getRate();
+    long intervalNanos = rate > 0 ? (long) (1_000_000_000L / rate) : 0L;
+    long nextStart = System.nanoTime();
+    boolean sleepConfigured = testData.getMaxSleepTime() > 0;
+
+    try {
+      connect();
+      setUp();
+      outer:
+      for (int loop = 0; loop < loops && alive; loop++) {
+        for (int i = 0; i < iterations && alive; i++) {
+          if (System.currentTimeMillis() >= deadline) {
+            break outer;
+          }
+          if (intervalNanos > 0) {
+            long wait = nextStart - System.nanoTime();
+            if (wait > 0) {
+              Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L));
+            }
+            nextStart += intervalNanos;
+          }
+
+          ResultsLogEntry entry = new ResultsLogEntry("thread " + threadName + " " + operation + " " + iterationCount);
+          entry.startTimer();
+          boolean ok;
+          try {
+            ok = runIteration(iterationCount);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            break outer;
+          } catch (Exception e) {
+            ok = false;
+            entry.setInfo(e.toString());
+          }
+          entry.stopTimer();
+          entry.setPassFail(ok);
+          recordResult(operation, entry);
+
+          iterationCount++;
+          updateCounter(iterationCount);
+
+          if (sleepConfigured && alive) {
+            sleepBetweenIterations();
+          }
+        }
+      }
+    } finally {
+      try {
+        tearDown();
+      } finally {
+        disconnect();
+        setTestName("Finished");
+        logMessage("thread " + threadName + " " + getTestType() + " complete after " + iterationCount + " operations");
+        endRun();
+      }
+    }
+  }
+}

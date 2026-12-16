@@ -1,0 +1,5 @@
+# CommandClient script: java -cp ... org.stressframework.command.CommandClient -in raise-load.txt
+status
+maxusers 8
+minusers 4
+stats

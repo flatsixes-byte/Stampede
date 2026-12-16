@@ -1,0 +1,15 @@
+<!-- Simulated operation: 5-50 ms latency, 2% failures. -->
+<stresstest>
+  <testtype perf="true">SleepTester</testtype>
+  <numloops>1</numloops>
+  <iterations>200</iterations>
+  <toscreen>true</toscreen>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>simulated-fast</operation-name>
+  <parameters>
+    <param name="min-latency-ms">5</param>
+    <param name="max-latency-ms">50</param>
+    <param name="failure-rate">0.02</param>
+  </parameters>
+</stresstest>

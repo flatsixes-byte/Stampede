@@ -1,0 +1,34 @@
+<!--
+  Connection information (the WHERE). Standard elements are host, port,
+  username, password, database and lag; any other element (url, jdbc-url,
+  protocol, ...) is passed through to testers as a property.
+-->
+<connectinfo>
+  <server type="primary">
+    <host>localhost</host>
+    <port>8080</port>
+    <username>stress</username>
+    <password>change-me</password>
+    <url>http://localhost:8080/</url>
+    <jdbc-url>jdbc:postgresql://localhost:5432/stress</jdbc-url>
+    <!--
+    <replica>
+      <host>replica1</host><port>8080</port>
+      <username>stress</username><password>change-me</password>
+      <lag>30</lag>
+    </replica>
+    -->
+  </server>
+
+  <!-- A pool of users against one endpoint: one server entry per user.
+  <server>
+    <host>localhost</host><port>8080</port>
+    <users>
+      <user><username>user1</username><password>pw1</password>
+        <roles><role><name>reader</name><permission>read</permission></role></roles>
+      </user>
+      <user><username>user2</username><password>pw2</password></user>
+    </users>
+  </server>
+  -->
+</connectinfo>

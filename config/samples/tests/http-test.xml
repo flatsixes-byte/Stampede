@@ -1,0 +1,23 @@
+<!-- Posts generated JSON orders to an HTTP endpoint for 5 minutes. -->
+<stresstest>
+  <testtype perf="true">HttpTester</testtype>
+  <iterations>1000000</iterations>
+  <duration>300</duration>
+  <rate>20</rate>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>create-order</operation-name>
+  <request_time_limit><min>5000</min><max>10000</max></request_time_limit>
+  <parameters>
+    <param name="url">http://localhost:8080/api/orders?trace=${AAAANNNN}</param>
+    <param name="method">POST</param>
+    <param name="expected-status">201</param>
+    <param name="content-type">application/json</param>
+    <param name="body-template">${STRESS_HOME}/config/samples/templates/order.json</param>
+    <param name="field-config">${STRESS_HOME}/config/samples/templates/fields.xml</param>
+    <param name="basic-auth">false</param>
+  </parameters>
+  <headers>
+    <header name="X-Test-Run">stress</header>
+  </headers>
+</stresstest>
