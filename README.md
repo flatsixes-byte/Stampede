@@ -110,7 +110,7 @@ Put your jar on the classpath, for example
 
 | Type | Purpose |
 |---|---|
-| `SleepTester` | Simulated latency and failure rate. No dependencies; use it for trials and as a template. |
+| `SleepTester` | Simulated latency and failure rate, and on request a deliberate stall (`stall-after`, `stall-seconds`). No dependencies; use it for trials and as a template. |
 | `HttpTester` | Any HTTP endpoint (`java.net.http`). Supports a URL and body generated from templates, expected status and body, headers and basic auth. |
 | `LoadTester`, `CRUDTester`, `QueryTester`, `SetupTester` | Generic database testers. See [Database testing](#database-testing). |
 | `MongoLoadTester`, `MongoCRUDTester`, `MongoQueryTester` | MongoDB testers: directory loading, write styles, transactions, query options and explain plans. See [MongoDB](#mongodb). |
@@ -244,6 +244,13 @@ watches every operation in flight:
    replacement user starts, so the load holds. If the call ever returns,
    it is logged as `RECOVERED` and the old thread ends.
 
+A tester's start-up steps, connect and setup, are watched the same way and
+recorded as `<operation>.connect` and `<operation>.setup`. A start-up step
+that stalls and then fails ends that thread with a `connect stalled` or
+`setup stalled` error, and the stress manager starts a replacement user.
+A setup test (in `setup-locations`) that stalls and fails ends the run,
+since the load cannot start without it.
+
 Java cannot force-stop a blocked call, so an abandoned thread keeps its
 memory until its call returns. Every one is logged and counted, and
 `max-abandoned` can cap how many may be stuck at once. At the cap, stalled
@@ -254,6 +261,17 @@ page lists them in an **Abandoned threads** table below the thread table:
 thread, test, test file, operation, when it started and was abandoned, how
 long it has been running (updated every second), and, if it ever returns,
 when it finished.
+
+The watchdog checks once a second, or more often for tight limits (a
+quarter of the smallest max time, down to 50 ms), so a stall is caught
+within 25% of its limit: with `max-time` 1, between 1 and 1.25 seconds.
+
+To see it happen, run `./run-mongo-local.sh --stall-demo`. In a 3-minute
+run of the MongoDB tests, one simulated user (`SleepTester` with
+`stall-after`) hangs on purpose for 60 seconds while the rest of the load
+carries on. It is stalled at 5 s, abandoned and replaced at 20 s, and
+recovers at 60 s. The stall and its failure are intentional (see the
+comment at the top of `config/samples/mongodb/mongo-stall-demo-config.xml`).
 
 Counts are published as `StressManager.stalled`, `StressManager.abandoned`,
 `StressManager.abandoned_now` (still stuck) and `StressManager.recovered`,

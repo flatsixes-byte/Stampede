@@ -1,0 +1,51 @@
+<!--
+  STALL DEMO: the stall and the abandoned thread in this run are INTENTIONAL.
+
+  Run it with ./run-mongo-local.sh and the stall-demo option.
+
+  A 3-minute run of normal MongoDB tests, plus stall-demo.xml, a simulated
+  operation in which one user hangs on purpose for 60 seconds, ignoring
+  interrupts like a call to a server that has stopped answering. The MongoDB
+  tests keep running normally beside it, so you can watch the stall watchdog
+  deal with one stuck thread while the load carries on:
+
+    after  5 s  STALLED    logged as a failure with a stack trace; the
+                           watchdog interrupts it, but it keeps hanging
+    after 20 s  ABANDONED  given up on; its slot goes to a replacement user.
+                           It stays in the Abandoned threads table as
+                           "still stuck" for about 40 s
+    after 60 s  RECOVERED  the call returns; its finish time is logged
+
+  Watch it live:
+    http://localhost:26669/Stats          stall counts (red line at the top)
+    http://localhost:26669/TelemetryList  the Abandoned threads table
+
+  The stall-demo failure this run reports is the point of the demo, not a
+  problem. Do not use these limits for real runs: mongo-soak-config.xml uses 30 s.
+-->
+<stress-config>
+  <connect-location>${STRESS_HOME}/config/samples/mongodb/connectInfo.xml</connect-location>
+  <min-users>4</min-users>
+  <max-users>10</max-users>
+  <total-users>100000</total-users>   <!-- effectively unlimited: max-minutes ends the run -->
+  <max-minutes>3</max-minutes>
+  <results-logfile>${STRESS_HOME}/target/mongo-stall-demo-results.log</results-logfile>
+  <telemetry-port>26667</telemetry-port>
+  <cmd-port>26666</cmd-port>
+  <watcher-port>26669</watcher-port>
+  <poll-interval>2</poll-interval>
+  <stats-interval>5</stats-interval>
+  <max-time>5</max-time>              <!-- deliberately short for the demo -->
+  <abandon-after>15</abandon-after>   <!-- deliberately short for the demo -->
+
+  <setup-locations>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/setup.xml</setup-location>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/load-test.xml</setup-location>
+  </setup-locations>
+  <stress-tests>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/crud-mix.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/crud-lifecycle.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/query-test.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/stall-demo.xml</test-location>   <!-- stalls on purpose -->
+  </stress-tests>
+</stress-config>

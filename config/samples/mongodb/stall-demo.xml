@@ -1,0 +1,23 @@
+<!--
+  STALL DEMO (INTENTIONAL): a simulated operation that hangs on purpose.
+  Used by mongo-stall-demo-config.xml. On its 200th operation one user hangs
+  for 60 seconds and ignores interrupts, like a call to a server that has
+  stopped answering. Only one user in the whole run stalls (stall-limit);
+  every other user of this test, and all the MongoDB tests, keep running.
+-->
+<stresstest>
+  <testtype>SleepTester</testtype>
+  <iterations>2000</iterations>
+  <duration>60</duration>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>stall-demo</operation-name>
+  <parameters>
+    <param name="min-latency-ms">5</param>
+    <param name="max-latency-ms">50</param>
+    <param name="stall-after">200</param>               <!-- about 5 s in -->
+    <param name="stall-seconds">60</param>              <!-- hangs well past max-time + abandon-after -->
+    <param name="stall-ignores-interrupt">true</param>  <!-- so the watchdog has to abandon it -->
+    <param name="stall-limit">1</param>                 <!-- one stall in the whole run -->
+  </parameters>
+</stresstest>
