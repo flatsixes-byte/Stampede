@@ -24,7 +24,10 @@ import org.stressframework.results.ResultsLogEntry;
  * stopped). Each operation is timed, logged pass/fail to the results log,
  * recorded in the response time stats and counted on telemetry. Optional
  * {@code rate} throttling and random {@code sleeptime} pauses are applied
- * between operations.
+ * between operations. With a {@code rate}, each operation's response time is
+ * measured from when it was scheduled to start, so waiting behind a stall
+ * is counted. With a {@code maxtime} (or the run's {@code max-time}), the
+ * {@link StallWatchdog} fails and aborts operations that run too long.
  *
  * <pre>
  * public class PingTester extends IterativeStressTester {
@@ -123,19 +126,23 @@ public abstract class IterativeStressTester extends StressTester {
     long deadline = duration > 0 ? System.currentTimeMillis() + duration * 1000L : Long.MAX_VALUE;
     double rate = testData.getRate();
     long intervalNanos = rate > 0 ? (long) (1_000_000_000L / rate) : 0L;
-    long nextStart = System.nanoTime();
     boolean sleepConfigured = testData.getMaxSleepTime() > 0;
+    StallWatchdog watchdog = StressContext.getStallWatchdog();
 
     try {
       connect();
       setUp();
+      // the schedule starts once connected, so connecting is not counted as waiting
+      long nextStart = System.nanoTime();
       outer:
       for (int loop = 0; loop < loops && alive; loop++) {
         for (int i = 0; i < iterations && alive; i++) {
           if (System.currentTimeMillis() >= deadline) {
             break outer;
           }
+          long scheduledStart = nextStart;
           if (intervalNanos > 0) {
+            // after a stall the wait is negative, so the backlog is sent at once
             long wait = nextStart - System.nanoTime();
             if (wait > 0) {
               Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L));
@@ -144,16 +151,35 @@ public abstract class IterativeStressTester extends StressTester {
           }
 
           ResultsLogEntry entry = new ResultsLogEntry("thread " + threadName + " " + operation + " " + iterationCount);
+          if (intervalNanos > 0) {
+            entry.setScheduledStart(scheduledStart);
+          }
           entry.startTimer();
+          StallWatchdog.Watch watch = watchdog.begin(this, operation, testData.getMaxTimeMillis());
           boolean ok;
           try {
             ok = runIteration(iterationCount);
           } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            break outer;
+            if (watch == null || !watch.isStalled()) {
+              Thread.currentThread().interrupt();
+              break outer;
+            }
+            ok = false;
+            entry.setInfo(e.toString());
           } catch (Exception e) {
             ok = false;
             entry.setInfo(e.toString());
+          } finally {
+            if (watch != null) {
+              watch.end();
+            }
+          }
+          boolean stalled = watch != null && watch.isStalled();
+          if (stalled) {
+            Thread.interrupted(); // clear the watchdog's interrupt
+            ok = false;
+            entry.setInfo("STALLED (over max time of " + watch.getMaxMillis() + " ms)"
+                + (entry.getInfo() == null ? "" : " " + entry.getInfo()));
           }
           if (workDone) {
             break outer;
@@ -165,6 +191,13 @@ public abstract class IterativeStressTester extends StressTester {
           iterationCount++;
           updateCounter(iterationCount);
 
+          if (stalled && alive) {
+            try {
+              recoverAfterStall();
+            } catch (Exception e) {
+              logMessage("thread " + threadName + " could not recover after a stall: " + e);
+            }
+          }
           if (sleepConfigured && alive) {
             sleepBetweenIterations();
           }
@@ -176,7 +209,8 @@ public abstract class IterativeStressTester extends StressTester {
       } finally {
         disconnect();
         setTestName("Finished");
-        logMessage("thread " + threadName + " " + getTestType() + " complete after " + iterationCount + " operations");
+        logMessage("thread " + threadName + " " + getTestType() + " complete after " + iterationCount + " operations"
+            + (isAbandoned() ? " (abandoned after a stall)" : ""));
         endRun();
       }
     }

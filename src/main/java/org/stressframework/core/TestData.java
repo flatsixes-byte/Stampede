@@ -40,6 +40,8 @@ import org.stressframework.util.XmlUtils;
  *   &lt;duration&gt;300&lt;/duration&gt;          &lt;!-- optional: stop after N seconds --&gt;
  *   &lt;rate&gt;20&lt;/rate&gt;                   &lt;!-- optional: max operations/sec per thread --&gt;
  *   &lt;sleeptime&gt;100&lt;/sleeptime&gt;        &lt;!-- max random pause between operations, ms --&gt;
+ *   &lt;maxtime&gt;300&lt;/maxtime&gt;            &lt;!-- optional: seconds before an operation counts as stalled
+ *                                       (overrides the stress config's max-time; 0 = never) --&gt;
  *   &lt;toscreen&gt;true&lt;/toscreen&gt;
  *   &lt;logoption&gt;debug&lt;/logoption&gt;      &lt;!-- debug | failures | none --&gt;
  *   &lt;logfilename&gt;auto&lt;/logfilename&gt;
@@ -66,6 +68,7 @@ public class TestData {
   private int iterations = 1;
   private long durationSeconds = 0;
   private double rate = 0.0;
+  private long maxTimeMillis = -1;
   private int maxSleepTime = 0;
   private String logOption = "";
   private boolean toScreen = true;
@@ -102,6 +105,7 @@ public class TestData {
         case "rate": rate = XmlUtils.isBlank(text) ? 0.0 : Double.parseDouble(text); break;
         case "toscreen": toScreen = XmlUtils.parseBoolean(text, true); break;
         case "sleeptime": maxSleepTime = XmlUtils.parseInt(text, 0); break;
+        case "maxtime": maxTimeMillis = XmlUtils.isBlank(text) ? -1 : Math.round(Double.parseDouble(text) * 1000); break;
         case "logoption": logOption = text; break;
         case "logfilename": logFileName = PathExpander.expand(text); break;
         case "outputfilename":
@@ -215,6 +219,9 @@ public class TestData {
   public void setDurationSeconds(long s) { durationSeconds = s; }
   public double getRate() { return rate; }
   public void setRate(double r) { rate = r; }
+  /** Stall limit from {@code <maxtime>}, in ms: -1 when unset (use the run's default), 0 for none. */
+  public long getMaxTimeMillis() { return maxTimeMillis; }
+  public void setMaxTimeMillis(long ms) { maxTimeMillis = ms; }
   /** Maximum random sleep between operations, in milliseconds. */
   public int getMaxSleepTime() { return maxSleepTime; }
   public void setMaxSleepTime(int ms) { maxSleepTime = ms; }
@@ -242,6 +249,7 @@ public class TestData {
         + "Iterations = " + iterations + "\n"
         + "DurationSeconds = " + durationSeconds + "\n"
         + "Rate = " + rate + "\n"
+        + "MaxTimeMillis = " + maxTimeMillis + "\n"
         + "MaxSleepTime = " + maxSleepTime + "\n"
         + "LogOption = " + logOption + "\n"
         + "WriteToScreen = " + toScreen + "\n"

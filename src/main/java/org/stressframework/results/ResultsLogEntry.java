@@ -20,6 +20,12 @@ package org.stressframework.results;
  * the total time including any queueing before {@link #startTimer()} was
  * called ({@link #getElapsedTotalTime()}). The latter matters for work that
  * is queued, such as asynchronous validation.
+ *
+ * <p>In rate-paced runs the creation time is replaced by the time the
+ * operation was scheduled to start ({@link #setScheduledStart(long)}), so
+ * the total time is the response time a user would see, including any wait
+ * behind an earlier stall, while the run time is the service time alone.
+ * Timing from the schedule is what avoids coordinated omission.
  */
 public class ResultsLogEntry implements Cloneable {
 
@@ -29,6 +35,7 @@ public class ResultsLogEntry implements Cloneable {
   private long startTime;
   private boolean stopped = false;
   private long finishTime;
+  private boolean scheduled = false;
   private boolean passed = false;
   private String info;
 
@@ -48,6 +55,20 @@ public class ResultsLogEntry implements Cloneable {
     } catch (CloneNotSupportedException e) {
       throw new AssertionError(e);
     }
+  }
+
+  /**
+   * Sets when the operation was scheduled to start ({@link System#nanoTime()}),
+   * so {@link #getElapsedTotalTime()} measures from the schedule.
+   */
+  public void setScheduledStart(long nanoTime) {
+    createTime = nanoTime;
+    scheduled = true;
+  }
+
+  /** True if the total time is measured from a scheduled start. */
+  public boolean hasScheduledStart() {
+    return scheduled;
   }
 
   public void startTimer() {

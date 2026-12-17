@@ -25,6 +25,12 @@ import java.util.concurrent.ThreadLocalRandom;
  * sample, p50/p90/p95/p99 latency, plus throughput since the stats were
  * created or last reset. Memory use is bounded no matter how long a test runs.
  *
+ * <p>These are service times: from when the operation started to when it
+ * returned. Operations paced by a {@code rate} also get response times
+ * ({@link Summary#response}), measured from when each was scheduled to
+ * start, so a stall shows up in every operation that had to wait behind it
+ * rather than only in the one that stalled (no coordinated omission).
+ *
  * <p>The StressManager periodically publishes {@link #global()} summaries to
  * telemetry and the results log.
  */
@@ -52,12 +58,23 @@ public class ResponseTimeStats {
   }
 
   public void record(String operation, long elapsedMillis, boolean success) {
+    record(operation, elapsedMillis, -1L, success);
+  }
+
+  /**
+   * Records one operation.
+   *
+   * @param responseMillis time from the scheduled start, or negative when the
+   *        operation was not scheduled (no {@code rate})
+   */
+  public void record(String operation, long serviceMillis, long responseMillis, boolean success) {
     operations.computeIfAbsent(operation, k -> new OperationStats(reservoirSize))
-        .record(elapsedMillis, success);
+        .record(serviceMillis, responseMillis, success);
   }
 
   public void record(String operation, ResultsLogEntry entry) {
-    record(operation, entry.getElapsedRunTime(), entry.getPassFail());
+    record(operation, entry.getElapsedRunTime(),
+        entry.hasScheduledStart() ? entry.getElapsedTotalTime() : -1L, entry.getPassFail());
   }
 
   public void reset() {
@@ -86,18 +103,48 @@ public class ResponseTimeStats {
 
   /** Accumulates one operation's timings. */
   static final class OperationStats {
+    private final Samples service;
+    private Samples response;
+    private final int reservoirSize;
+    private long failures;
+
+    OperationStats(int reservoirSize) {
+      this.reservoirSize = reservoirSize;
+      this.service = new Samples(reservoirSize);
+    }
+
+    synchronized void record(long serviceMillis, long responseMillis, boolean success) {
+      service.add(serviceMillis);
+      if (responseMillis >= 0) {
+        if (response == null) {
+          response = new Samples(reservoirSize);
+        }
+        response.add(responseMillis);
+      }
+      if (!success) {
+        failures++;
+      }
+    }
+
+    synchronized Summary summarize(String name, double elapsedSeconds) {
+      return new Summary(name, service.count, failures, service.latency(),
+          response == null ? null : response.latency(), service.count / elapsedSeconds);
+    }
+  }
+
+  /** Count, min/max/sum and a uniform reservoir sample of one kind of timing. */
+  static final class Samples {
     private final long[] reservoir;
     private long count;
-    private long failures;
     private long min = Long.MAX_VALUE;
     private long max = Long.MIN_VALUE;
     private long sum;
 
-    OperationStats(int reservoirSize) {
+    Samples(int reservoirSize) {
       this.reservoir = new long[Math.max(1, reservoirSize)];
     }
 
-    synchronized void record(long millis, boolean success) {
+    void add(long millis) {
       if (count < reservoir.length) {
         reservoir[(int) count] = millis;
       } else {
@@ -108,24 +155,19 @@ public class ResponseTimeStats {
         }
       }
       count++;
-      if (!success) {
-        failures++;
-      }
       min = Math.min(min, millis);
       max = Math.max(max, millis);
       sum += millis;
     }
 
-    synchronized Summary summarize(String name, double elapsedSeconds) {
+    Latency latency() {
       int n = (int) Math.min(count, reservoir.length);
       long[] sample = Arrays.copyOf(reservoir, n);
       Arrays.sort(sample);
-      return new Summary(name, count, failures,
-          count == 0 ? 0 : min, count == 0 ? 0 : max,
+      return new Latency(count == 0 ? 0 : min, count == 0 ? 0 : max,
           count == 0 ? 0.0 : (double) sum / count,
           percentile(sample, 50), percentile(sample, 90),
-          percentile(sample, 95), percentile(sample, 99),
-          count / elapsedSeconds);
+          percentile(sample, 95), percentile(sample, 99));
     }
 
     private static long percentile(long[] sorted, double pct) {
@@ -137,7 +179,31 @@ public class ResponseTimeStats {
     }
   }
 
-  /** An immutable snapshot of one operation's statistics. Times are in milliseconds. */
+  /** Latency figures in milliseconds. */
+  public static final class Latency {
+    public final long min;
+    public final long max;
+    public final double mean;
+    public final long p50;
+    public final long p90;
+    public final long p95;
+    public final long p99;
+
+    Latency(long min, long max, double mean, long p50, long p90, long p95, long p99) {
+      this.min = min;
+      this.max = max;
+      this.mean = mean;
+      this.p50 = p50;
+      this.p90 = p90;
+      this.p95 = p95;
+      this.p99 = p99;
+    }
+  }
+
+  /**
+   * An immutable snapshot of one operation's statistics. Times are in
+   * milliseconds; the top-level figures are service times.
+   */
   public static final class Summary {
     public final String operation;
     public final long count;
@@ -149,28 +215,36 @@ public class ResponseTimeStats {
     public final long p90;
     public final long p95;
     public final long p99;
+    /** Response times from the scheduled start, or null when the operation was not rate-paced. */
+    public final Latency response;
     public final double throughputPerSecond;
 
-    Summary(String operation, long count, long failures, long min, long max, double mean,
-            long p50, long p90, long p95, long p99, double throughputPerSecond) {
+    Summary(String operation, long count, long failures, Latency service, Latency response,
+            double throughputPerSecond) {
       this.operation = operation;
       this.count = count;
       this.failures = failures;
-      this.min = min;
-      this.max = max;
-      this.mean = mean;
-      this.p50 = p50;
-      this.p90 = p90;
-      this.p95 = p95;
-      this.p99 = p99;
+      this.min = service.min;
+      this.max = service.max;
+      this.mean = service.mean;
+      this.p50 = service.p50;
+      this.p90 = service.p90;
+      this.p95 = service.p95;
+      this.p99 = service.p99;
+      this.response = response;
       this.throughputPerSecond = throughputPerSecond;
     }
 
     @Override
     public String toString() {
-      return String.format(
+      String s = String.format(
           "%s count=%d failures=%d min=%d mean=%.1f p50=%d p90=%d p95=%d p99=%d max=%d tput=%.2f/s",
           operation, count, failures, min, mean, p50, p90, p95, p99, max, throughputPerSecond);
+      if (response != null) {
+        s += String.format(" response: mean=%.1f p50=%d p90=%d p95=%d p99=%d max=%d",
+            response.mean, response.p50, response.p90, response.p95, response.p99, response.max);
+      }
+      return s;
     }
   }
 }

@@ -31,6 +31,7 @@ public final class StressContext {
   private static volatile TelemetryProvider telemetry;
   private static volatile ValidationManager validationManager;
   private static volatile CommandProcessor commandProcessor;
+  private static StallWatchdog stallWatchdog;
 
   private StressContext() {
   }
@@ -59,6 +60,22 @@ public final class StressContext {
     commandProcessor = processor;
   }
 
+  /** The run's stall watchdog, created on first use (off until a max time is set). */
+  public static synchronized StallWatchdog getStallWatchdog() {
+    if (stallWatchdog == null) {
+      stallWatchdog = new StallWatchdog();
+    }
+    return stallWatchdog;
+  }
+
+  /** Replaces the stall watchdog (shutting down the old one). */
+  public static synchronized void setStallWatchdog(StallWatchdog watchdog) {
+    if (stallWatchdog != null && stallWatchdog != watchdog) {
+      stallWatchdog.shutdown();
+    }
+    stallWatchdog = watchdog;
+  }
+
   public static ConnectionData getConnectionData() {
     return ConnectionDataManager.getConnectionData();
   }
@@ -80,5 +97,6 @@ public final class StressContext {
     telemetry = null;
     validationManager = null;
     commandProcessor = null;
+    setStallWatchdog(null);
   }
 }

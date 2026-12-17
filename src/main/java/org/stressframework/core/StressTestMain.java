@@ -119,8 +119,8 @@ public final class StressTestMain {
     }
     int failures = 0;
     for (TestRunner runner : runners) {
-      runner.join();
-      if (runner.getFailure() != null) {
+      runner.awaitDone(0);
+      if (runner.getFailure() != null || runner.isAbandoned()) {
         failures++;
       }
     }

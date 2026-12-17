@@ -85,11 +85,11 @@ public class ThreadManager implements CommandHandler {
     }
   }
 
-  /** Number of slots with a live thread. */
+  /** Number of slots with a live thread (abandoned threads do not count). */
   public synchronized int getCurrRunning() {
     int running = 0;
     for (TestRunner t : slots) {
-      if (t != null && t.isAlive()) {
+      if (t != null && t.isActive()) {
         running++;
       }
     }
@@ -105,12 +105,12 @@ public class ThreadManager implements CommandHandler {
     return -1;
   }
 
-  /** Clears slots whose thread has finished. @return the number cleared */
+  /** Clears slots whose thread has finished or been abandoned. @return the number cleared */
   public synchronized int reapFinished() {
     int reaped = 0;
     for (int i = 0; i < slots.length; i++) {
-      if (slots[i] != null && !slots[i].isAlive()) {
-        System.out.println("Deleting user " + i);
+      if (slots[i] != null && !slots[i].isActive()) {
+        System.out.println((slots[i].isAlive() ? "Abandoning user " : "Deleting user ") + i);
         slots[i] = null;
         reaped++;
       }
@@ -168,7 +168,7 @@ public class ThreadManager implements CommandHandler {
         if (remaining <= 0) {
           return false;
         }
-        t.join(remaining);
+        t.awaitDone(remaining);
       }
     }
     return getCurrRunning() == 0;

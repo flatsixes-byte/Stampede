@@ -126,6 +126,7 @@ Put your jar on the classpath, for example
   <duration>300</duration>                      <!-- optional cap, seconds -->
   <rate>20</rate>                               <!-- optional ops/sec per thread -->
   <sleeptime>0</sleeptime>                      <!-- optional random sleep 0..n ms between ops -->
+  <maxtime>60</maxtime>                         <!-- optional: seconds before an op counts as stalled -->
   <operation-name>create-order</operation-name> <!-- statistics key -->
   <logoption>failures</logoption>               <!-- all | failures | none -->
   <logfilename>auto</logfilename>               <!-- auto = the stress config's results log -->
@@ -170,6 +171,9 @@ Scheduled tests add a trigger:
 | `stats-interval` | 60 | seconds between STATS lines and telemetry |
 | `output-interval` | | seconds between thread-state dumps |
 | `validation-threads` | 1 | size of the validation pool |
+| `max-time` | off | seconds before an operation counts as stalled; a test's `<maxtime>` overrides it. See [Stalls](#stalls-and-coordinated-omission) |
+| `abandon-after` | 30 | seconds a stalled thread gets to return before it is abandoned and replaced |
+| `max-abandoned` | unlimited | most abandoned threads allowed to be stuck at once |
 
 Paths may use `${NAME}`, which is taken from a system property or an
 environment variable. The legacy bare tokens `STRESS_HOME`, `QA_HOME`,
@@ -194,12 +198,62 @@ Connect with `telnet localhost 26666`, or script the commands with
 
 * **Results log**: one line per operation (subject to `logoption`):
   `timestamp - PASS|FAIL - runMs - totalMs - info`, plus `MESSAGE:` lines.
+  With a `rate`, `totalMs` is measured from the scheduled start (see below).
 * **ResponseTimeStats**: count, failures, min, mean, p50, p90, p95, p99, max
   and throughput for each operation name. These are printed as `STATS`
   lines, written to the log, and published as telemetry `stats.<op>.*`.
+  Operations with a `rate` also get response times (`stats.<op>.resp_*`).
 * **Telemetry**: `key: value` lines on the telemetry port, such as
   `testthread.3.counter`, `StressManager.maxusers` and `stats.create-order.p99`.
   You can also see them at `http://host:26669/` and `/telemetry.json`.
+
+### Stalls and coordinated omission
+
+When the system under test stalls, two things can go wrong with the results:
+the stall can be hidden from the percentiles, and a thread can hang forever.
+Stampede handles both.
+
+**Timing from the schedule.** With a `<rate>`, each thread works to a
+schedule. If one call stalls for 2 seconds, the calls that should have gone
+out during those 2 seconds are sent as soon as it returns, so the offered
+load is kept up. Each operation is timed from when it was *scheduled* to
+start, not from when it was actually sent. Otherwise the operations queued
+behind the stall would look fast and p99 would hide the stall (coordinated
+omission). So each rate-paced operation has two times:
+
+* **service time**: the call alone (`p50` ... `max`, `runMs` in the log)
+* **response time**: from the scheduled start, including any wait
+  (`resp p50` ... `resp max` on the Stats page, `totalMs` in the log)
+
+A big gap between the two means the system stalled. Without a `rate` there
+is no schedule, so only service times are recorded; use a `rate` when you
+care about the latency users would see.
+
+**The stall watchdog.** Set `max-time` in the stress config, and override it
+in a test file with `<maxtime>` (for example, minutes for a test that loads
+very large objects; `0` turns it off for that test). One watchdog thread
+watches every operation in flight:
+
+1. **Stalled.** An operation that runs past its max time is logged as
+   `STALLED`, with the thread's stack trace. The tester is asked to abort the
+   call (database testers close the connection, unless it is shared) and
+   the thread is interrupted. When the call returns, it is recorded as a
+   failure, the connection is reopened and the thread carries on.
+2. **Abandoned.** If the thread is still stuck `abandon-after` seconds later,
+   it is logged as `ABANDONED` and given up on. Its slot is freed and a
+   replacement user starts, so the load holds. If the call ever returns,
+   it is logged as `RECOVERED` and the old thread ends.
+
+Java cannot force-stop a blocked call, so an abandoned thread keeps its
+memory until its call returns. Every one is logged and counted, and
+`max-abandoned` can cap how many may be stuck at once. At the cap, stalled
+threads keep their slots instead of being replaced.
+
+Counts are published as `StressManager.stalled`, `StressManager.abandoned`,
+`StressManager.abandoned_now` (still stuck) and `StressManager.recovered`,
+and are shown on the Stats page. Set `max-time` above the client's own
+timeouts (`timeout-ms`, `<timeout>`), so that the watchdog only catches what
+those miss: real hangs, driver bugs and connection-pool starvation.
 
 ## Database testing
 

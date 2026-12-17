@@ -26,6 +26,7 @@ public class TestRunner extends Thread {
   private volatile boolean stopRequested = false;
   private volatile String testType = "?";
   private volatile Throwable failure;
+  private volatile boolean abandoned;
 
   public TestRunner(String testFile, int position) {
     this(testFile, position, 1);
@@ -33,6 +34,8 @@ public class TestRunner extends Thread {
 
   public TestRunner(String testFile, int position, int loops) {
     super("stress-" + position);
+    // the run waits for its runners itself; daemon so an abandoned (stuck) one cannot keep the JVM alive
+    setDaemon(true);
     this.testFile = testFile;
     this.position = position;
     this.loops = Math.max(1, loops);
@@ -52,6 +55,9 @@ public class TestRunner extends Thread {
           break;
         }
         t.runTest();
+        if (t.isAbandoned()) {
+          break;
+        }
         System.out.println("Thread #" + position + ": finished loop #" + (i + 1) + " of " + testType);
       }
     } catch (Throwable e) {
@@ -59,6 +65,10 @@ public class TestRunner extends Thread {
       System.out.println("Thread #" + position + " (" + testFile + ") failed: " + e);
       e.printStackTrace();
     } finally {
+      StressTester t = tester;
+      if (t != null && t.isAbandoned()) {
+        abandoned = true;
+      }
       tester = null;
     }
   }
@@ -82,6 +92,34 @@ public class TestRunner extends Thread {
 
   public StressTester getTester() {
     return tester;
+  }
+
+  /** True if the stall watchdog gave up on this runner's tester; its slot can be reused. */
+  public boolean isAbandoned() {
+    StressTester t = tester;
+    return abandoned || (t != null && t.isAbandoned());
+  }
+
+  /** True while the runner is running and has not been abandoned. */
+  public boolean isActive() {
+    return isAlive() && !isAbandoned();
+  }
+
+  /**
+   * Waits until the runner finishes or is abandoned.
+   *
+   * @return true if it finished or was abandoned within the time (0 waits forever)
+   */
+  public boolean awaitDone(long timeoutMillis) throws InterruptedException {
+    long deadline = timeoutMillis > 0 ? System.currentTimeMillis() + timeoutMillis : Long.MAX_VALUE;
+    while (isActive()) {
+      long remaining = deadline - System.currentTimeMillis();
+      if (remaining <= 0) {
+        return false;
+      }
+      join(Math.min(remaining, 500L));
+    }
+    return true;
   }
 
   /** The exception that ended the run abnormally, or null. */

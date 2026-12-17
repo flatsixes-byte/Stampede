@@ -46,7 +46,8 @@ public class DatabaseConnection implements AutoCloseable {
   private final DatabaseConnectionInfo info;
   private final ConnectionMode mode;
   private final String statsName;
-  private DatabaseAdapter adapter;
+  // volatile so abort() can read it without the lock a stuck call may hold
+  private volatile DatabaseAdapter adapter;
   private String sharedKey;
   private long connectCount;
 
@@ -164,6 +165,25 @@ public class DatabaseConnection implements AutoCloseable {
     if (mode == ConnectionMode.PER_ITERATION) {
       close();
     }
+  }
+
+  /**
+   * Makes a stuck call on this connection fail by closing its adapter, on a
+   * separate thread so the caller (the stall watchdog) never blocks. Takes no
+   * lock. Does nothing for a shared connection, since closing it would fail
+   * every other thread using it. Call {@link #reconnect()} afterwards.
+   *
+   * @return true if a close was started
+   */
+  public boolean abort() {
+    DatabaseAdapter a = adapter;
+    if (a == null || mode == ConnectionMode.SHARED) {
+      return false;
+    }
+    Thread closer = new Thread(a::close, "abort-" + statsName);
+    closer.setDaemon(true);
+    closer.start();
+    return true;
   }
 
   /** Releases the connection; a shared connection closes when its last user releases it. */

@@ -37,6 +37,7 @@ class TestDataTest {
             + "  <duration>10</duration>\n"
             + "  <rate>2.5</rate>\n"
             + "  <sleeptime>7</sleeptime>\n"
+            + "  <maxtime>2.5</maxtime>\n"
             + "  <toscreen>false</toscreen>\n"
             + "  <logoption>failures</logoption>\n"
             + "  <outputfile>out.txt</outputfile>\n"
@@ -52,6 +53,7 @@ class TestDataTest {
     assertEquals(10, d.getDurationSeconds());
     assertEquals(2.5, d.getRate());
     assertEquals(7, d.getMaxSleepTime());
+    assertEquals(2500, d.getMaxTimeMillis());
     assertEquals(false, d.getToScreen());
     assertEquals("failures", d.getLogOption());
     assertEquals("out.txt", d.getOutputFileName());
