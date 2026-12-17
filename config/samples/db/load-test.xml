@@ -1,0 +1,28 @@
+<!-- Bulk load: each iteration inserts one batch of generated orders. -->
+<stresstest>
+  <testtype perf="true">LoadTester</testtype>
+  <adapter>memory</adapter>               <!-- e.g. mongodb once that adapter exists -->
+  <connection>
+    <database>shop</database>
+    <!-- <uri>mongodb://localhost:27017</uri> <username>...</username> <password>${DB_PASSWORD}</password> -->
+    <options><option name="latency-ms">2</option></options>   <!-- in-memory adapter: simulated latency -->
+  </connection>
+  <target>orders</target>
+  <iterations>50</iterations>
+  <batchsize>200</batchsize>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>orders-load</operation-name>
+  <parameters>
+    <param name="field-config">${STRESS_HOME}/config/samples/db/fields.xml</param>
+  </parameters>
+  <record>
+    <field name="_id"          type="long"      key="true">${SEQ}</field>
+    <field name="customer"     type="string">${__NAME__}</field>
+    <field name="email"        type="string">${__EMAIL__}</field>
+    <field name="qty"          type="int"       update="true">${__QUANTITY__}</field>
+    <field name="status"       type="string"    update="true">${__STATUS__}</field>
+    <field name="address.city" type="string">${__CITY__}</field>
+    <field name="ordered"      type="timestamp">${__ORDER_DATE__}</field>
+  </record>
+</stresstest>

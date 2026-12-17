@@ -1,0 +1,113 @@
+<!--
+  Stress config reference: the master file that StressManager loads with -s.
+  It ties a run together: WHERE to connect, WHAT to run before the load, WHAT
+  load to apply and with HOW MANY users, WHAT to run on a schedule, and WHERE
+  the results and live controls are.
+
+  Every setting is shown here with its default. This file runs as-is against
+  the built-in in-memory database:
+
+      ./run-sample.sh -s config/samples/stress-config-reference.xml
+
+  Paths may use ${NAME} (a system property or environment variable);
+  run-sample.sh sets STRESS_HOME to the project directory.
+-->
+<stress-config>
+
+  <!-- ============================================================ WHERE -->
+
+  <!-- Servers, credentials and user pools shared by all tests (connectInfo.xml).
+       Database tests can also override connection settings in their own file. -->
+  <connect-location>${STRESS_HOME}/config/samples/connectInfo.xml</connect-location>
+
+
+  <!-- ======================================================= HOW MANY / HOW LONG -->
+
+  <!-- The manager keeps between min-users and max-users tests running: when the
+       number running drops to min-users or below, it starts more, up to max-users.
+       Defaults: min 0, max 1. -->
+  <min-users>2</min-users>
+  <max-users>5</max-users>
+
+  <!-- Stop starting new users after this many in total (default: unlimited).
+       Users already running are allowed to finish. -->
+  <total-users>15</total-users>
+
+  <!-- Hard limit on the length of the run, in minutes (default: unlimited). -->
+  <max-minutes>10</max-minutes>
+
+
+  <!-- ============================================================ WHAT -->
+
+  <!-- Run once each, in order, before any load starts. If one fails, the run
+       stops. Use for creating tables/collections, loading reference data, etc. -->
+  <setup-locations>
+    <setup-location>${STRESS_HOME}/config/samples/db/setup.xml</setup-location>
+  </setup-locations>
+
+  <!-- The load. Each new user is given the next file in turn (round-robin), so
+       listing a file twice gives it twice the share of users. -->
+  <stress-tests>
+    <test-location>${STRESS_HOME}/config/samples/tests/sleep-test.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/db/load-test.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/db/crud-mix.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/db/crud-lifecycle.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/db/query-test.xml</test-location>
+    <!-- Needs an HTTP service at the URL in the file:
+    <test-location>${STRESS_HOME}/config/samples/tests/http-test.xml</test-location>
+    -->
+  </stress-tests>
+
+  <!-- Tests run on a timer (interval or cron, set in each file) for as long as
+       the load is running - e.g. periodic consistency checks. -->
+  <schedule-tests>
+    <test-location>${STRESS_HOME}/config/samples/tests/schedule-test.xml</test-location>
+  </schedule-tests>
+
+
+  <!-- ========================================================== RESULTS -->
+
+  <!-- The shared results log. A test file with <logfilename>auto</logfilename>
+       writes here. Default: stress-results.log in the working directory. -->
+  <results-logfile>${STRESS_HOME}/target/stress-results.log</results-logfile>
+
+  <!-- Seconds between STATS lines (count, failures, p50/p90/p95/p99,
+       throughput per operation) on screen, in the log and in telemetry.
+       Default 60. -->
+  <stats-interval>15</stats-interval>
+
+  <!-- Seconds between dumps of every thread's state (default 240; a dump
+       also happens whenever a user starts or finishes). -->
+  <output-interval>60</output-interval>
+
+
+  <!-- ================================================= LIVE CONTROL AND TELEMETRY -->
+
+  <!-- Ports: -1 disables a service, 0 picks any free port. -->
+
+  <!-- Control port: telnet localhost 26666, then help, status, stats,
+       maxusers 10, test add <file>, shutdown ... It is unauthenticated, so it
+       listens only on localhost unless cmd-bind-address says otherwise. -->
+  <cmd-port>26666</cmd-port>
+  <cmd-bind-address>127.0.0.1</cmd-bind-address>
+
+  <!-- Telemetry: "key: value" lines (thread counters, stats, db.errors.*) for
+       TelemetryReader or any TCP client. Default 26667. -->
+  <telemetry-port>26667</telemetry-port>
+
+  <!-- Web page of the telemetry: http://localhost:26669/ (and /telemetry.json).
+       Default 26669. -->
+  <watcher-port>26669</watcher-port>
+
+
+  <!-- ========================================================= INTERNALS -->
+
+  <!-- Seconds between the manager's checks of running users (default 15).
+       Lower it for short runs so finished users are replaced quickly. -->
+  <poll-interval>2</poll-interval>
+
+  <!-- Threads for background validation (ValidationManager), used by testers
+       that verify writes asynchronously, e.g. eventual consistency. Default 1. -->
+  <validation-threads>2</validation-threads>
+
+</stress-config>

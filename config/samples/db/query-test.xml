@@ -1,0 +1,35 @@
+<!--
+  Weighted queries. Query text is in the adapter's own language; the
+  in-memory adapter understands: field op value [and ...], or * for all.
+-->
+<stresstest>
+  <testtype perf="true">QueryTester</testtype>
+  <adapter>memory</adapter>               <!-- e.g. mongodb once that adapter exists -->
+  <connection>
+    <database>shop</database>
+    <!-- <uri>mongodb://localhost:27017</uri> <username>...</username> <password>${DB_PASSWORD}</password> -->
+    <options><option name="latency-ms">2</option></options>   <!-- in-memory adapter: simulated latency -->
+  </connection>
+  <target>orders</target>
+  <iterations>500</iterations>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>orders-query</operation-name>
+  <parameters>
+    <param name="field-config">${STRESS_HOME}/config/samples/db/fields.xml</param>
+  </parameters>
+  <queries>
+    <query name="by-status" weight="5">
+      <text>status = :status</text>
+      <param name="status" type="string">${__STATUS__}</param>
+    </query>
+    <query name="large-orders" weight="3">
+      <text>qty &gt;= :min and address.city = :city</text>
+      <param name="min"  type="int">90</param>
+      <param name="city" type="string">${__CITY__}</param>
+    </query>
+    <query name="count-all" weight="1" min-results="0">
+      <text>*</text>
+    </query>
+  </queries>
+</stresstest>

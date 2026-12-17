@@ -1,0 +1,15 @@
+<!-- Prepares the target once, before the load starts (stress config: setup-locations). -->
+<stresstest>
+  <testtype>SetupTester</testtype>
+  <adapter>memory</adapter>               <!-- e.g. mongodb once that adapter exists -->
+  <connection>
+    <database>shop</database>
+    <!-- <uri>mongodb://localhost:27017</uri> <username>...</username> <password>${DB_PASSWORD}</password> -->
+    <options><option name="latency-ms">2</option></options>   <!-- in-memory adapter: simulated latency -->
+  </connection>
+  <target>orders</target>
+  <commands>
+    <command>drop</command>
+    <command>create</command>
+  </commands>
+</stresstest>

@@ -66,6 +66,41 @@ public abstract class IterativeStressTester extends StressTester {
     return iterationCount;
   }
 
+  /** A step of an iteration whose outcome is pass (true) or fail (false). */
+  @FunctionalInterface
+  public interface Step {
+    boolean run() throws Exception;
+  }
+
+  /**
+   * Times one step of an iteration and records it in the stats and results
+   * log as {@code <operation>.<stepName>}, so that each step of a multi-step
+   * iteration (e.g. create/read/update/delete) gets its own percentiles.
+   * An exception is recorded as a failure and rethrown.
+   */
+  protected boolean timed(String stepName, Step step) throws Exception {
+    String op = getOperationName() + "." + stepName;
+    ResultsLogEntry entry = new ResultsLogEntry("thread " + threadName + " " + op + " " + iterationCount);
+    entry.startTimer();
+    boolean ok = false;
+    try {
+      ok = step.run();
+      return ok;
+    } catch (Exception e) {
+      entry.setInfo(describeFailure(e));
+      throw e;
+    } finally {
+      entry.stopTimer();
+      entry.setPassFail(ok);
+      recordResult(op, entry);
+    }
+  }
+
+  /** Text recorded in the results log for a failed step; subclasses may add detail. */
+  protected String describeFailure(Exception e) {
+    return e.toString();
+  }
+
   @Override
   public void runTest() throws Exception {
     initTelemetry();
