@@ -40,6 +40,8 @@ import org.stressframework.util.XmlUtils;
  *   &lt;duration&gt;300&lt;/duration&gt;          &lt;!-- optional: stop after N seconds --&gt;
  *   &lt;rate&gt;20&lt;/rate&gt;                   &lt;!-- optional: max operations/sec per thread --&gt;
  *   &lt;sleeptime&gt;100&lt;/sleeptime&gt;        &lt;!-- max random pause between operations, ms --&gt;
+ *   &lt;max-backlog&gt;50&lt;/max-backlog&gt;     &lt;!-- optional, with rate: most late operations sent to catch up;
+ *                                       the rest are skipped and counted (default: no limit) --&gt;
  *   &lt;maxtime&gt;300&lt;/maxtime&gt;            &lt;!-- optional: seconds before an operation counts as stalled
  *                                       (overrides the stress config's max-time; 0 = never) --&gt;
  *   &lt;toscreen&gt;true&lt;/toscreen&gt;
@@ -69,6 +71,7 @@ public class TestData {
   private long durationSeconds = 0;
   private double rate = 0.0;
   private long maxTimeMillis = -1;
+  private long maxBacklog = -1;
   private int maxSleepTime = 0;
   private String logOption = "";
   private boolean toScreen = true;
@@ -105,6 +108,7 @@ public class TestData {
         case "rate": rate = XmlUtils.isBlank(text) ? 0.0 : Double.parseDouble(text); break;
         case "toscreen": toScreen = XmlUtils.parseBoolean(text, true); break;
         case "sleeptime": maxSleepTime = XmlUtils.parseInt(text, 0); break;
+        case "max-backlog": maxBacklog = XmlUtils.parseLong(text, -1); break;
         case "maxtime": maxTimeMillis = XmlUtils.isBlank(text) ? -1 : Math.round(Double.parseDouble(text) * 1000); break;
         case "logoption": logOption = text; break;
         case "logfilename": logFileName = PathExpander.expand(text); break;
@@ -222,6 +226,12 @@ public class TestData {
   /** Stall limit from {@code <maxtime>}, in ms: -1 when unset (use the run's default), 0 for none. */
   public long getMaxTimeMillis() { return maxTimeMillis; }
   public void setMaxTimeMillis(long ms) { maxTimeMillis = ms; }
+  /**
+   * With a rate: the most operations a thread that fell behind sends late to
+   * catch up; older ones are skipped and counted. -1 (default) means no limit.
+   */
+  public long getMaxBacklog() { return maxBacklog; }
+  public void setMaxBacklog(long n) { maxBacklog = n; }
   /** Maximum random sleep between operations, in milliseconds. */
   public int getMaxSleepTime() { return maxSleepTime; }
   public void setMaxSleepTime(int ms) { maxSleepTime = ms; }

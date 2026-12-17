@@ -332,17 +332,22 @@ public class StressManager implements CommandHandler {
       String prefix = "stats." + s.operation + ".";
       publish(prefix + "count", Long.toString(s.count));
       publish(prefix + "failures", Long.toString(s.failures));
-      publish(prefix + "mean_ms", String.format("%.1f", s.mean));
-      publish(prefix + "p50_ms", Long.toString(s.p50));
-      publish(prefix + "p95_ms", Long.toString(s.p95));
-      publish(prefix + "p99_ms", Long.toString(s.p99));
-      publish(prefix + "max_ms", Long.toString(s.max));
+      if (s.skipped > 0) {
+        publish(prefix + "skipped", Long.toString(s.skipped));
+      }
+      // headline figures: response times for rate-paced operations, service times otherwise
+      publish(prefix + "mean_ms", ResponseTimeStats.formatMillis(s.mean));
+      publish(prefix + "p50_ms", ResponseTimeStats.formatMillis(s.p50));
+      publish(prefix + "p95_ms", ResponseTimeStats.formatMillis(s.p95));
+      publish(prefix + "p99_ms", ResponseTimeStats.formatMillis(s.p99));
+      publish(prefix + "p999_ms", ResponseTimeStats.formatMillis(s.p999));
+      publish(prefix + "max_ms", ResponseTimeStats.formatMillis(s.max));
       publish(prefix + "throughput_per_sec", String.format("%.2f", s.throughputPerSecond));
-      if (s.response != null) {
-        publish(prefix + "resp_p50_ms", Long.toString(s.response.p50));
-        publish(prefix + "resp_p95_ms", Long.toString(s.response.p95));
-        publish(prefix + "resp_p99_ms", Long.toString(s.response.p99));
-        publish(prefix + "resp_max_ms", Long.toString(s.response.max));
+      if (s.isPaced()) {
+        publish(prefix + "paced", "true");
+        publish(prefix + "svc_p50_ms", ResponseTimeStats.formatMillis(s.service.p50));
+        publish(prefix + "svc_p99_ms", ResponseTimeStats.formatMillis(s.service.p99));
+        publish(prefix + "svc_max_ms", ResponseTimeStats.formatMillis(s.service.max));
       }
       System.out.println("STATS " + s);
       if (runLog != null) {

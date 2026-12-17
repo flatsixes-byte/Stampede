@@ -92,7 +92,7 @@ public class DatabaseConnection implements AutoCloseable {
       ok = true;
       return adapter;
     } finally {
-      ResponseTimeStats.global().record(statsName + ".connect", (System.nanoTime() - start) / 1_000_000L, ok);
+      ResponseTimeStats.global().recordNanos(statsName + ".connect", System.nanoTime() - start, -1L, ok);
     }
   }
 

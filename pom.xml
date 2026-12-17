@@ -43,6 +43,12 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- Latency percentiles (ResponseTimeStats): microsecond resolution, no dependencies -->
+        <dependency>
+            <groupId>org.hdrhistogram</groupId>
+            <artifactId>HdrHistogram</artifactId>
+            <version>2.2.2</version>
+        </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>

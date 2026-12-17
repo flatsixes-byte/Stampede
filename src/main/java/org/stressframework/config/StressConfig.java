@@ -20,6 +20,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 import org.stressframework.command.CommandProcessor;
+import org.stressframework.core.StallWatchdog;
 import org.stressframework.telemetry.TelemetryServer;
 import org.stressframework.telemetry.TelemetryWatcher;
 import org.stressframework.util.PathExpander;
@@ -46,8 +47,8 @@ import org.stressframework.util.XmlUtils;
  *   &lt;poll-interval&gt;15&lt;/poll-interval&gt;      &lt;!-- secs between manager checks --&gt;
  *   &lt;stats-interval&gt;60&lt;/stats-interval&gt;    &lt;!-- secs between perf summaries --&gt;
  *   &lt;validation-threads&gt;2&lt;/validation-threads&gt;
- *   &lt;max-time&gt;60&lt;/max-time&gt;         &lt;!-- optional: secs before an operation counts as
- *                                       stalled; a test's &lt;maxtime&gt; overrides it --&gt;
+ *   &lt;max-time&gt;60&lt;/max-time&gt;         &lt;!-- secs before an operation counts as stalled
+ *                                       (default 60, 0 = off); a test's &lt;maxtime&gt; overrides it --&gt;
  *   &lt;abandon-after&gt;30&lt;/abandon-after&gt; &lt;!-- secs a stalled thread gets before it is replaced --&gt;
  *   &lt;max-abandoned&gt;10&lt;/max-abandoned&gt; &lt;!-- optional cap on stuck abandoned threads --&gt;
  *   &lt;stress-tests&gt;
@@ -80,7 +81,7 @@ public class StressConfig {
   private long pollIntervalMillis = 15_000L;
   private long statsIntervalMillis = 60_000L;
   private int validationThreads = 1;
-  private long maxTimeMillis = 0L;
+  private long maxTimeMillis = StallWatchdog.DEFAULT_MAX_MILLIS;
   private long abandonAfterMillis = 30_000L;
   private int maxAbandoned = 0;
 
@@ -116,7 +117,7 @@ public class StressConfig {
       case "poll-interval": pollIntervalMillis = 1000L * XmlUtils.parseInt(text, 15); break;
       case "stats-interval": statsIntervalMillis = 1000L * XmlUtils.parseInt(text, 60); break;
       case "validation-threads": validationThreads = XmlUtils.parseInt(text, 1); break;
-      case "max-time": maxTimeMillis = secondsToMillis(text, 0L); break;
+      case "max-time": maxTimeMillis = secondsToMillis(text, maxTimeMillis); break;
       case "abandon-after": abandonAfterMillis = secondsToMillis(text, abandonAfterMillis); break;
       case "max-abandoned": maxAbandoned = XmlUtils.parseInt(text, 0); break;
       default:
@@ -181,7 +182,7 @@ public class StressConfig {
   public int getValidationThreads() { return validationThreads; }
   public void setValidationThreads(int v) { validationThreads = v; }
 
-  /** Default stall limit for operations, in ms; 0 when unset (no stall detection). */
+  /** Default stall limit for operations, in ms: 60 s unless set; 0 turns stall detection off. */
   public long getMaxTimeMillis() { return maxTimeMillis; }
   public void setMaxTimeMillis(long v) { maxTimeMillis = v; }
 
