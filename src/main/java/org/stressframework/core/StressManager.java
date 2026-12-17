@@ -21,9 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.logging.Handler;
 import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import org.stressframework.command.CommandHandler;
 import org.stressframework.command.CommandProcessor;
@@ -161,6 +159,10 @@ public class StressManager implements CommandHandler {
       cmdProcessor.start();
       StressContext.setCommandProcessor(cmdProcessor);
     }
+
+    // known from the start, so the Control page can show them while setup runs
+    publish("StressManager.minusers", Integer.toString(minUsers));
+    publish("StressManager.maxusers", Integer.toString(maxUsers));
 
     if (telemetryServer != null && config.getWatcherPort() != StressConfig.DISABLED) {
       telemetryWatcher = new TelemetryWatcher(telemetryServer);
@@ -704,11 +706,7 @@ public class StressManager implements CommandHandler {
       out.print("unknown level " + args[2] + "\r\n");
       return;
     }
-    Logger logger = Logger.getLogger(args[1]);
-    logger.setLevel(level);
-    for (Handler h : logger.getHandlers()) {
-      h.setLevel(level);
-    }
+    org.stressframework.util.Logging.setLevel(args[1], level);
     out.print("logger " + args[1] + " set to " + level + "\r\n");
     publish("StressManager.logging." + args[1], level.toString());
   }

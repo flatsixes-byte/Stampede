@@ -47,6 +47,19 @@ final class ControlPage {
 
   private static final String[] LEVELS = {"OFF", "SEVERE", "WARNING", "INFO", "CONFIG", "FINE", "FINER", "FINEST", "ALL"};
 
+  /** java.util.logging levels with the SLF4J names the libraries log at. */
+  private static final String[][] LEVEL_LABELS = {
+      {"OFF", "OFF"}, {"SEVERE", "SEVERE (error)"}, {"WARNING", "WARNING (default)"}, {"INFO", "INFO"},
+      {"FINE", "FINE (debug)"}, {"FINEST", "FINEST (trace)"}, {"ALL", "ALL"}};
+
+  /** Loggers worth turning up. */
+  private static final String[][] LOGGERS = {
+      {"org.mongodb.driver", "all of the MongoDB driver"},
+      {"org.mongodb.driver.protocol.command", "every command sent to MongoDB, and its reply time (thousands of lines a second under load)"},
+      {"org.mongodb.driver.connection", "connections opened and closed"},
+      {"org.mongodb.driver.cluster", "servers found, lost, elected"},
+      {"org.quartz", "the Quartz scheduler"}};
+
   private final TelemetryWatcher watcher;
   private final String token;
   private volatile CommandProcessor processor;
@@ -73,6 +86,13 @@ final class ControlPage {
 
   void register(HttpServer server) {
     server.createContext("/Control", this::handle);
+  }
+
+  /** The last two folders of a path, e.g. "samples/mongodb", for the dropdown's groups. */
+  static String shortFolder(String dir) {
+    java.nio.file.Path p = java.nio.file.Paths.get(dir);
+    int n = p.getNameCount();
+    return n >= 2 ? p.subpath(n - 2, n).toString() : dir;
   }
 
   /** True if {@code client} may use the control page: as it could the control port. */
@@ -149,9 +169,12 @@ final class ControlPage {
     String action = f.getOrDefault("action", "");
     switch (action) {
       case "minusers": case "maxusers": case "output-interval": case "watcher-refresh":
-        return action + " " + number(f.get("n"), action.equals("maxusers") ? 1 : 0);
-      case "test-start": case "test-add":
-        return "test " + action.substring(5) + " " + word(f.get("file"), "test file");
+        return action + " " + number(f.get("n"), action.equals("maxusers") || action.equals("output-interval") ? 1 : 0);
+      case "test-start": case "test-add": {
+        // a typed path wins over the dropdown
+        String path = f.getOrDefault("path", "").trim();
+        return "test " + action.substring(5) + " " + word(path.isEmpty() ? f.get("file") : path, "test file");
+      }
       case "thread-stop": {
         String n = f.getOrDefault("n", "").trim();
         return "thread stop " + ("all".equals(n) ? "all" : number(n, 0));
@@ -163,22 +186,8 @@ final class ControlPage {
         }
         return "logging " + word(f.get("logger"), "logger name") + " " + level;
       }
-      case "set_property":
-        return "set_property " + word(f.get("name"), "property name") + " " + word(f.get("value"), "value");
-      case "get_property":
-        return "get_property " + word(f.get("name"), "property name");
-      case "status": case "stats": case "help": case "testtypes": case "get_properties": case "shutdown":
+      case "shutdown":
         return action;
-      case "command": {
-        String line = f.getOrDefault("line", "").trim();
-        if (line.isEmpty()) {
-          throw new IllegalArgumentException("type a command");
-        }
-        if (line.contains("\n") || line.contains("\r")) {
-          throw new IllegalArgumentException("one command at a time");
-        }
-        return line;
-      }
       default:
         throw new IllegalArgumentException("unknown action " + action);
     }
@@ -223,14 +232,25 @@ final class ControlPage {
 
     b.append("<h2>Tests</h2><table>");
     List<String> suggestions = suggestedTests(testFiles.get());
-    StringBuilder options = new StringBuilder();
+    // the file names are shown; the full paths are sent
+    StringBuilder select = new StringBuilder("<select name=\"file\" aria-label=\"test file\">");
+    String folder = null;
     for (String f : suggestions) {
-      options.append("<option value=\"").append(TelemetryWatcher.esc(f)).append("\">");
+      java.nio.file.Path file = java.nio.file.Paths.get(f);
+      String dir = file.getParent() == null ? "" : file.getParent().toString();
+      if (!dir.equals(folder)) {
+        select.append(folder == null ? "" : "</optgroup>").append("<optgroup label=\"")
+            .append(TelemetryWatcher.esc(shortFolder(dir))).append("\">");
+        folder = dir;
+      }
+      select.append("<option value=\"").append(TelemetryWatcher.esc(f)).append("\" title=\"")
+          .append(TelemetryWatcher.esc(f)).append("\">").append(TelemetryWatcher.esc(file.getFileName().toString()))
+          .append("</option>");
     }
-    String fileInput = "<input name=\"file\" size=\"70\" list=\"testfiles\" required"
-        + (suggestions.isEmpty() ? "" : " placeholder=\"" + TelemetryWatcher.esc(suggestions.get(0)) + "\"") + ">";
-    b.append("<datalist id=\"testfiles\">").append(options).append("</datalist>")
-        .append(row("Start one extra user now", form("test-start", fileInput + submit("Start"))))
+    select.append(folder == null ? "" : "</optgroup>").append("</select>");
+    String fileInput = (suggestions.isEmpty() ? "" : select + " or ")
+        + "<input name=\"path\" size=\"30\" placeholder=\"type a path\" aria-label=\"other test file\"> ";
+    b.append(row("Start one extra user now", form("test-start", fileInput + submit("Start"))))
         .append(row("Add to the rotation", form("test-add", fileInput + submit("Add"))))
         .append("</table>");
 
@@ -241,31 +261,34 @@ final class ControlPage {
             "Stop all threads", "Stop every running test thread?")))
         .append("</table>");
 
-    StringBuilder levels = new StringBuilder("<select name=\"level\">");
-    for (String l : LEVELS) {
-      levels.append("<option").append(l.equals("INFO") ? " selected" : "").append('>').append(l).append("</option>");
+    StringBuilder levels = new StringBuilder("<select name=\"level\" aria-label=\"level\">");
+    for (String[] l : LEVEL_LABELS) {
+      levels.append("<option value=\"").append(l[0]).append('"').append(l[0].equals("FINE") ? " selected" : "")
+          .append('>').append(l[1]).append("</option>");
     }
     levels.append("</select>");
+    StringBuilder loggers = new StringBuilder("<datalist id=\"loggers\">");
+    for (String[] l : LOGGERS) {
+      loggers.append("<option value=\"").append(l[0]).append("\">").append(TelemetryWatcher.esc(l[1])).append("</option>");
+    }
+    loggers.append("</datalist>");
+    Map<String, String> changed = org.stressframework.util.Logging.changedLevels();
+    StringBuilder now = new StringBuilder();
+    changed.forEach((name, level) -> now.append(now.length() == 0 ? "" : ", ").append("<code>")
+        .append(TelemetryWatcher.esc(name)).append("</code> ").append(TelemetryWatcher.esc(level)));
     b.append("<h2>Logging and output</h2><table>")
-        .append(row("Logging level", form("logging", "<input name=\"logger\" size=\"30\" value=\"org.stressframework\"> "
-            + levels + " " + submit("Set"))))
-        .append(row("Thread output every", form("output-interval", "<input name=\"n\" type=\"number\" min=\"0\" size=\"5\""
-            + " required> operations " + submit("Set"))))
+        .append(row("Library logging level", loggers + form("logging",
+            "<input name=\"logger\" size=\"36\" list=\"loggers\" value=\"org.mongodb.driver\" aria-label=\"logger\"> "
+            + levels + " " + submit("Set"))
+            + "<br><small>The MongoDB driver's and Quartz's logging, printed to the console (and the run's"
+            + " console.log); WARNING by default. FINE on a busy run prints thousands of lines a second:"
+            + " turn it up briefly, then back to WARNING. "
+            + (changed.isEmpty() ? "Nothing changed yet." : "Changed this run: " + now + ".") + "</small>"))
+        .append(row("Print every thread's state to the console every", form("output-interval",
+            "<input name=\"n\" type=\"number\" min=\"1\" style=\"width:6em\" required placeholder=\"240\"> seconds "
+            + submit("Set"))))
         .append(row("Refresh these pages every", form("watcher-refresh", number("n", null) + " seconds " + submit("Set"))))
         .append("</table>");
-
-    b.append("<h2>Properties</h2><table>")
-        .append(row("Set a property", form("set_property", "<input name=\"name\" size=\"30\" required placeholder=\"name\"> "
-            + "<input name=\"value\" size=\"30\" required placeholder=\"value\"> " + submit("Set"))))
-        .append(row("Get a property", form("get_property", "<input name=\"name\" size=\"30\" required> " + submit("Get"))))
-        .append(row("All properties", form("get_properties", submit("Show"))))
-        .append("</table>");
-
-    b.append("<h2>Any command</h2>")
-        .append(form("command", "<input name=\"line\" size=\"60\" required placeholder=\"e.g. maxusers 12\"> " + submit("Run")))
-        .append("<p>").append(form("help", submit("List every command (help)"))).append(" ")
-        .append(form("stats", submit("Statistics (stats)"))).append(" ")
-        .append(form("testtypes", submit("Test types"))).append("</p>");
 
     b.append("<h2>End the run</h2>")
         .append(confirmForm("shutdown", "", "Shut down the run", "Shut down this run now? Every test stops."));
@@ -276,6 +299,8 @@ final class ControlPage {
    * The test files to suggest: the run's own, then every other test file
    * (an XML file whose root is {@code <stresstest>}) in their folders, such
    * as the load, query and CRUD tests next to a MongoDB config's tests.
+   * Setup tests are left out: run during the load, one could drop the
+   * database the other tests are using.
    */
   static List<String> suggestedTests(List<String> runFiles) {
     java.util.Set<String> out = new java.util.LinkedHashSet<>();
@@ -290,7 +315,7 @@ final class ControlPage {
     }
     for (java.nio.file.Path dir : dirs) {
       try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.list(dir)) {
-        s.filter(x -> x.toString().endsWith(".xml")).filter(ControlPage::isStressTest).sorted()
+        s.filter(x -> x.toString().endsWith(".xml")).filter(ControlPage::isLoadTest).sorted()
             .forEach(x -> out.add(x.toString()));
       } catch (IOException e) {
         // a folder we cannot list: suggest what we have
@@ -299,15 +324,18 @@ final class ControlPage {
     return new java.util.ArrayList<>(out);
   }
 
-  /** True for an XML file whose root element is {@code <stresstest>} (judged from its first 4 KB). */
-  private static boolean isStressTest(java.nio.file.Path file) {
+  /**
+   * True for an XML file whose root element is {@code <stresstest>} and
+   * which is not a setup test (judged from its first 4 KB).
+   */
+  private static boolean isLoadTest(java.nio.file.Path file) {
     byte[] head = new byte[4096];
     try (InputStream in = java.nio.file.Files.newInputStream(file)) {
       int n = in.read(head);
       String text = n <= 0 ? "" : new String(head, 0, n, StandardCharsets.UTF_8);
       // skip the prolog and comments: the first element decides
       text = text.replaceAll("(?s)<\\?.*?\\?>|<!--.*?-->", "").trim();
-      return text.startsWith("<stresstest");
+      return text.startsWith("<stresstest") && !text.matches("(?s).*<testtype[^>]*>\\s*SetupTester\\s*</testtype>.*");
     } catch (IOException e) {
       return false;
     }

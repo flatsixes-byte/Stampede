@@ -114,7 +114,7 @@ class ControlPageTest {
     assertTrue(received.contains("maxusers 7"), received.toString());
     assertTrue(r.body().contains("maxUsers 7"), "the command's answer is shown");
 
-    post(form("token", token(), "action", "command", "line", "thread stop all"));
+    post(form("token", token(), "action", "thread-stop", "n", "all"));
     assertTrue(received.contains("thread stop all"));
   }
 
@@ -147,6 +147,8 @@ class ControlPageTest {
         && s.contains(folder + "/crud-lifecycle.xml"), s.toString());
     assertFalse(s.stream().anyMatch(f -> f.endsWith("-config.xml") || f.endsWith("connectInfo.xml")),
         "stress configs and connection files are not tests: " + s);
+    assertFalse(s.contains(folder + "/setup.xml") || s.contains(folder + "/search-setup.xml"),
+        "setup tests could drop the database mid-run: " + s);
   }
 
   @Test
@@ -154,9 +156,11 @@ class ControlPageTest {
     assertEquals("minusers 3", ControlPage.commandLine(form("action", "minusers", "n", "3")));
     assertEquals("test start /t/a.xml", ControlPage.commandLine(form("action", "test-start", "file", " /t/a.xml ")));
     assertEquals("test add /t/a.xml", ControlPage.commandLine(form("action", "test-add", "file", "/t/a.xml")));
+    assertEquals("test add /t/typed.xml", ControlPage.commandLine(form("action", "test-add", "file", "/t/a.xml",
+        "path", "/t/typed.xml")), "a typed path wins over the dropdown");
+    assertEquals("samples/mongodb", ControlPage.shortFolder("/home/x/config/samples/mongodb"));
     assertEquals("thread stop 4", ControlPage.commandLine(form("action", "thread-stop", "n", "4")));
     assertEquals("logging org.x FINE", ControlPage.commandLine(form("action", "logging", "logger", "org.x", "level", "FINE")));
-    assertEquals("set_property a b", ControlPage.commandLine(form("action", "set_property", "name", "a", "value", "b")));
     assertEquals("shutdown", ControlPage.commandLine(form("action", "shutdown")));
     assertThrows(IllegalArgumentException.class, () -> ControlPage.commandLine(form("action", "maxusers", "n", "0")));
     assertThrows(IllegalArgumentException.class, () -> ControlPage.commandLine(form("action", "minusers", "n", "x")));
@@ -164,7 +168,11 @@ class ControlPageTest {
     assertThrows(IllegalArgumentException.class, () -> ControlPage.commandLine(form("action", "logging", "logger", "x",
         "level", "LOUD")));
     assertThrows(IllegalArgumentException.class, () -> ControlPage.commandLine(form("action", "command", "line",
-        "status\nshutdown")));
+        "shutdown")), "no free-form commands");
+    assertThrows(IllegalArgumentException.class, () -> ControlPage.commandLine(form("action", "set_property",
+        "name", "a", "value", "b")), "properties are not on the page");
+    assertThrows(IllegalArgumentException.class, () -> ControlPage.commandLine(form("action", "help")),
+        "nor help, stats or testtypes");
     assertThrows(IllegalArgumentException.class, () -> ControlPage.commandLine(form("action", "rm")));
   }
 }
