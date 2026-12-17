@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,6 +40,7 @@ class StallWatchdogTest {
   Path dir;
 
   private StallWatchdog watchdog;
+  private final Map<String, String> telemetry = new ConcurrentHashMap<>();
 
   /** Blocks on its first iteration, like a call to a server that stopped answering. */
   public static class StuckTester extends IterativeStressTester {
@@ -105,6 +108,7 @@ class StallWatchdogTest {
     watchdog = new StallWatchdog(20);
     watchdog.setAbandonAfterMillis(200);
     StressContext.setStallWatchdog(watchdog);
+    StressContext.setTelemetry(telemetry::put);
     StuckTester.ignoreInterrupts = false;
     StuckTester.release = new CountDownLatch(1);
     StuckTester.aborts.set(0);
@@ -165,12 +169,20 @@ class StallWatchdogTest {
     assertFalse(runner.isActive());
     assertEquals(1, watchdog.getAbandonedCount());
     assertEquals(1, watchdog.getAbandonedNowCount());
+    assertEquals("still stuck", telemetry.get("abandoned.1.status"));
+    assertEquals("0", telemetry.get("abandoned.1.thread"));
+    assertEquals("StuckTester", telemetry.get("abandoned.1.operation"));
+    assertTrue(telemetry.get("abandoned.1.testfile").endsWith("t.xml"));
+    String first = telemetry.get("abandoned.1.running_for");
+    waitFor(() -> !first.equals(telemetry.get("abandoned.1.running_for")));
 
     StuckTester.release.countDown();
     runner.join(5_000);
     assertFalse(runner.isAlive(), "the thread ends once the call returns");
     assertTrue(runner.isAbandoned(), "and stays marked abandoned");
     assertEquals(1, watchdog.getRecoveredCount());
+    assertTrue(telemetry.get("abandoned.1.status").startsWith("recovered after"), telemetry.toString());
+    assertNotNull(telemetry.get("abandoned.1.finished"), "the finish time is recorded");
     assertEquals(0, watchdog.getAbandonedNowCount());
     ResponseTimeStats.Summary s = ResponseTimeStats.global().summary("StuckTester");
     assertEquals(1, s.count, "no more iterations after being abandoned");

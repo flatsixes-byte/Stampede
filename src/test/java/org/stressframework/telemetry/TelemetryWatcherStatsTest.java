@@ -69,6 +69,24 @@ class TelemetryWatcherStatsTest {
   }
 
   @Test
+  void abandonedThreadsGetTheirOwnTable() {
+    Map<String, String> data = new TreeMap<>();
+    assertEquals("", TelemetryWatcher.abandonedTable(data), "no table when nothing was abandoned");
+    data.put("testthread.3.testname", "MongoCRUDTester");
+    data.put("abandoned.1.thread", "3");
+    data.put("abandoned.1.operation", "mongo-crud");
+    data.put("abandoned.1.status", "still stuck");
+    data.put("abandoned.2.thread", "5");
+    data.put("abandoned.2.status", "recovered after 95.2s");
+    String html = TelemetryWatcher.abandonedTable(data);
+    assertTrue(html.contains("Abandoned threads"), html);
+    assertTrue(html.contains("<td>mongo-crud</td>"), html);
+    assertTrue(html.contains("<td>recovered after 95.2s</td>"), html);
+    assertTrue(html.indexOf("background:#fdd") < html.indexOf("recovered"), "only the stuck row is red: " + html);
+    assertTrue(!html.contains("MongoCRUDTester"), html);
+  }
+
+  @Test
   void explainsAnEmptyTable() {
     assertTrue(TelemetryWatcher.statsTable(new TreeMap<>()).contains("No results yet"));
   }
