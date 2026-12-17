@@ -70,6 +70,7 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
   private String title = "Stampede";
   private String localHostName = "localhost";
   private boolean initialized = false;
+  private final ControlPage control = new ControlPage(this);
   private final ReportPages reports = new ReportPages(this,
       java.nio.file.Paths.get(org.stressframework.results.RunResults.defaultResultsDir()));
 
@@ -107,6 +108,21 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
 
   String getTitle() {
     return title;
+  }
+
+  /** Turns on the Control page: the control port's commands, run through {@code processor}. */
+  public void setCommandProcessor(org.stressframework.command.CommandProcessor processor) {
+    control.setCommandProcessor(processor);
+  }
+
+  /** The test files offered on the Control page. */
+  public void setTestFiles(java.util.function.Supplier<List<String>> files) {
+    control.setTestFiles(files);
+  }
+
+  /** The current value of a telemetry key, or "". */
+  String telemetryValue(String key) {
+    return telemetryData.getOrDefault(key, "");
   }
 
   /** Where the run folders listed on the Reports page are. */
@@ -159,6 +175,7 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     httpServer.createContext("/TelemetryItem", this::handleItem);
     httpServer.createContext("/telemetry.json", this::handleJson);
     reports.register(httpServer);
+    control.register(httpServer);
     httpServer.start();
     initialized = true;
     System.out.println("TelemetryWatcher HTTP server running on port " + getHttpPort());
@@ -212,6 +229,8 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
         .append("<li><a href=\"/telemetry.json\">All telemetry (JSON)</a></li>")
         .append("<li><a href=\"/Reports\">Run reports</a>: this run and earlier ones, their reports, and"
             + " comparisons</li>")
+        .append("<li><a href=\"/Control\">Control the run</a>: users, tests, threads, logging, shutdown"
+            + " (the control port's commands)</li>")
         .append("</ul>");
     respondHtml(ex, page(title + " Telemetry Watcher", body.toString(), false));
   }
@@ -256,6 +275,8 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
 
     StringBuilder body = new StringBuilder();
     body.append(systemInfo());
+    body.append("<p><a href=\"/Control\"><b>Control the run</b></a>: change the users, start or stop tests and"
+        + " threads, shut down.</p>");
     body.append("<table><tr><th>Thread</th>");
     for (String c : columns) {
       body.append("<th>").append(esc(c)).append("</th>");
@@ -323,7 +344,8 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
   String systemInfo() {
     return "<p><strong>host:</strong> " + esc(localHostName)
         + " &nbsp; <strong>time:</strong> " + esc(LocalDateTime.now().format(TimeUtils.ISO_MILLIS))
-        + " &nbsp; <a href=\"/\">index</a> &nbsp; <a href=\"/Reports\">run reports</a></p>";
+        + " &nbsp; <a href=\"/\">index</a> &nbsp; <a href=\"/Reports\">run reports</a>"
+        + " &nbsp; <a href=\"/Control\">control</a></p>";
   }
 
   private void handleItem(HttpExchange ex) throws IOException {

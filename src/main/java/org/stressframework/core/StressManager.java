@@ -167,6 +167,7 @@ public class StressManager implements CommandHandler {
       telemetryWatcher.setHttpPort(config.getWatcherPort());
       // refresh the pages as often as the stats are published
       telemetryWatcher.setRefreshSeconds((int) Math.max(2, config.getStatsIntervalMillis() / 1000));
+      telemetryWatcher.setTestFiles(() -> new java.util.ArrayList<>(testFiles));
       if (run != null) {
         telemetryWatcher.setResultsDir(run.getDir().getParent());
         telemetryWatcher.setCurrentRun(run.getDir());
@@ -174,6 +175,7 @@ public class StressManager implements CommandHandler {
       telemetryWatcher.initialize();
       if (cmdProcessor != null) {
         cmdProcessor.addHandler(telemetryWatcher);
+        telemetryWatcher.setCommandProcessor(cmdProcessor);
       }
     }
 

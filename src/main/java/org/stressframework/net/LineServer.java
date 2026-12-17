@@ -43,6 +43,11 @@ public abstract class LineServer {
   protected volatile int port;
   protected volatile int maxConnections = DEFAULT_MAX_CONNECTIONS;
   protected volatile InetAddress bindAddress = null;
+
+  /** The address the server listens on; null for every interface. */
+  public InetAddress getBindAddress() {
+    return bindAddress;
+  }
   protected final Set<ClientConnection> connections = ConcurrentHashMap.newKeySet();
 
   private ServerSocket serverSocket;
@@ -188,6 +193,12 @@ public abstract class LineServer {
       this.socket = socket;
       this.in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
       this.out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
+    }
+
+    /** The client's address, e.g. 127.0.0.1. */
+    public String remoteAddress() {
+      java.net.InetAddress a = socket.getInetAddress();
+      return a == null ? "unknown" : a.getHostAddress();
     }
 
     public BufferedReader reader() {

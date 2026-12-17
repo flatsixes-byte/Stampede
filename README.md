@@ -205,6 +205,23 @@ Connect with `telnet localhost 26666`, or script the commands with
 > change load and stop the run. It binds to localhost by default. Only set
 > `cmd-bind-address` to another address on a trusted network.
 
+The same commands are on the telemetry page at
+`http://localhost:26669/Control` (the **control** link on every page, and
+at the top of Active test threads): forms for the users, starting and
+adding tests, stopping threads, logging, properties and shutdown, a box for
+any command, and the current `status`. They run through the control port's
+own command processor, so they behave exactly as from telnet.
+
+The page answers only the clients the control port would: this machine,
+unless `cmd-bind-address` opens the port to others. Its forms carry a
+secret token, so another web site open in your browser cannot send commands
+to it.
+
+Every command that changes the run, from the page or the port, is logged as
+a `CONTROL` event in `events.csv` with where it came from (`maxusers 12 |
+from control page 127.0.0.1`), and marked on the report's charts, so you
+can see what each change did to throughput and response times.
+
 ## Results and statistics
 
 ### Run results for analysis
@@ -215,7 +232,7 @@ config (or first test file with `-t`), so runs are never mixed:
 ```
 results/2026-12-17_12-23-05_mongo-soak-config/
   operations.csv.gz   every operation: pass or fail, service and response time
-  events.csv          events: STALLED, ABANDONED, RECOVERED, STAGE, BEHIND, WARM-UP END
+  events.csv          events: STALLED, ABANDONED, RECOVERED, STAGE, BEHIND, WARM-UP END, CONTROL
   telemetry.jsonl     a snapshot of the telemetry data every stats interval
   summary.csv         final statistics, one row per operation
   summary.json        the same, plus the run's settings and stall counts

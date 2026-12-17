@@ -69,11 +69,32 @@ public class CommandProcessor extends LineServer implements CommandHandler {
    * @return false when the client asked to quit
    */
   public boolean execute(String line, PrintWriter out) {
+    return execute(line, out, "control port");
+  }
+
+  /** Commands that only report: everything else changes the run and is logged as a CONTROL event. */
+  private static final java.util.Set<String> READ_ONLY = new java.util.HashSet<>(java.util.Arrays.asList(
+      "quit", "exit", "time", "help", "status", "uptime", "stats", "ports", "testtypes", "telemetry",
+      "get_property", "get_properties"));
+
+  /**
+   * Executes one command line from {@code source} (e.g. "control port
+   * 127.0.0.1" or "control page 127.0.0.1") and writes the response to
+   * {@code out}. A command that changes the run is logged as a CONTROL
+   * event in the run's events.csv, so its effect can be found on the charts.
+   *
+   * @return false when the client asked to quit
+   */
+  public boolean execute(String line, PrintWriter out, String source) {
     String[] words = splitArgs(line);
     if (words.length == 0) {
       return true;
     }
     String command = words[0].toLowerCase();
+    if (!READ_ONLY.contains(command)) {
+      org.stressframework.results.RunResults.logEvent("CONTROL", "", "", "", -1,
+          line.trim() + " | from " + source);
+    }
     try {
       switch (command) {
         case "quit":
@@ -120,7 +141,7 @@ public class CommandProcessor extends LineServer implements CommandHandler {
       }
       boolean keepGoing;
       synchronized (out) {
-        keepGoing = execute(line, out);
+        keepGoing = execute(line, out, "control port " + connection.remoteAddress());
         out.flush();
       }
       if (!keepGoing) {
