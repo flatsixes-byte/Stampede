@@ -219,6 +219,28 @@ class MongoTestersOfflineTest {
   }
 
   @Test
+  void atlasIsRecognisedAndFailuresExplained() {
+    DatabaseConnectionInfo atlas = DatabaseConnectionInfo.builder().uri("mongodb+srv://cluster0.abcde.mongodb.net").build();
+    DatabaseConnectionInfo local = DatabaseConnectionInfo.builder().uri("mongodb://localhost:27017").build();
+    assertTrue(MongoDbAdapter.isAtlas(atlas));
+    assertTrue(MongoDbAdapter.isAtlas(DatabaseConnectionInfo.builder()
+        .set("hosts", "cluster0-shard-00-00.abcde.mongodb.net:27017").build()));
+    assertFalse(MongoDbAdapter.isAtlas(local));
+    assertTrue(MongoDbAdapter.connectionHint(atlas, org.stressframework.db.ErrorCategory.TIMEOUT).contains("Network Access"));
+    assertTrue(MongoDbAdapter.connectionHint(atlas, org.stressframework.db.ErrorCategory.AUTHENTICATION).contains("Database Access"));
+    assertTrue(MongoDbAdapter.connectionHint(local, org.stressframework.db.ErrorCategory.CONNECTION).contains("mongod"));
+    assertEquals("", MongoDbAdapter.connectionHint(local, org.stressframework.db.ErrorCategory.OTHER));
+  }
+
+  @Test
+  void unsetEnvironmentVariablesAreReportedByName() {
+    Exception e = assertThrows(IllegalArgumentException.class, () -> MongoDbAdapter.settings(
+        DatabaseConnectionInfo.builder().uri("mongodb+srv://x.mongodb.net").username("u")
+            .password("${STAMPEDE_SURELY_UNSET_VAR}").build()));
+    assertTrue(e.getMessage().contains("STAMPEDE_SURELY_UNSET_VAR"), e.getMessage());
+  }
+
+  @Test
   void hostFormsIncludingIpv6() {
     assertEquals(new ServerAddress("db1", 27018), MongoDbAdapter.serverAddress("db1:27018"));
     assertEquals(new ServerAddress("db1", 27017), MongoDbAdapter.serverAddress("db1"));
@@ -320,7 +342,7 @@ class MongoTestersOfflineTest {
         }
       }
     }
-    assertEquals(6, queries);
+    assertEquals(10, queries);
   }
 
   @Test

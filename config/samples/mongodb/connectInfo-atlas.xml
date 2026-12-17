@@ -1,0 +1,33 @@
+<!--
+  MongoDB Atlas. Run any MongoDB sample against Atlas by adding
+    -c config/samples/mongodb/connectInfo-atlas.xml
+  e.g.  export ATLAS_URI='mongodb+srv://cluster0.abcde.mongodb.net'
+        export ATLAS_USER=stampede ATLAS_PASSWORD='...'
+        ./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml -c config/samples/mongodb/connectInfo-atlas.xml
+
+  Before running:
+   * Network Access: add this machine's public IP address to the project's IP access list.
+   * Database Access: create a database user (not your Atlas login) with
+     "Read and write to any database" - the samples drop and recreate stampede_shop.
+   * Free (M0) and Flex clusters cap connections and throttle throughput, so
+     they measure the tier's limits; use a dedicated cluster (M10+) for real
+     performance numbers, and keep max-pool-size x clients under the tier's
+     connection limit (M0: 500).
+   * Times include the network round trip to the cluster; the setup "ping"
+     command logs it. Run the test machine in the cluster's cloud region for
+     numbers that reflect the database rather than the internet.
+  Credentials come from environment variables so they are never in a file.
+-->
+<connectinfo>
+  <server type="primary">
+    <uri>${ATLAS_URI}</uri>                  <!-- the SRV string from Connect > Drivers, without user:password -->
+    <username>${ATLAS_USER}</username>
+    <password>${ATLAS_PASSWORD}</password>
+    <database>stampede_shop</database>
+    <server-selection-timeout>15000</server-selection-timeout>   <!-- allow for DNS + TLS over the internet -->
+    <connect-timeout>15000</connect-timeout>
+    <max-pool-size>50</max-pool-size>
+    <app-name>stampede</app-name>            <!-- shows in Atlas Real-Time Performance and logs -->
+    <!-- <write-concern>majority</write-concern>  (Atlas default) -->
+  </server>
+</connectinfo>

@@ -1,0 +1,35 @@
+<!-- Atlas Search queries: full-text, fuzzy, compound with filters, and a facet count ($searchMeta). -->
+<stresstest>
+  <testtype perf="true">MongoQueryTester</testtype>
+  <target>orders_import</target>
+  <iterations>1000</iterations>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>atlas-search</operation-name>
+  <queries>
+    <query name="customer-text" weight="5" min-results="1">
+      <text>[{"$search": {"index": "orders_text", "text": {"query": ":name", "path": "customer"}}},
+             {"$limit": 20}]</text>
+      <param name="name" type="string">Hopper</param>
+    </query>
+    <query name="customer-fuzzy" weight="2" min-results="1">
+      <text>[{"$search": {"index": "orders_text", "text": {"query": ":name", "path": "customer",
+               "fuzzy": {"maxEdits": 1}}}}, {"$limit": 20}]</text>
+      <param name="name" type="string">Lovelase</param>
+    </query>
+    <query name="city-shipped-big" weight="2" min-results="0">
+      <text>[{"$search": {"index": "orders_text", "compound": {
+               "must": [{"text": {"query": ":city", "path": "shipTo.city"}}],
+               "filter": [{"equals": {"path": "status", "value": "SHIPPED"}},
+                          {"range": {"path": "total", "gte": ":min"}}]}}},
+             {"$limit": 50}, {"$project": {"customer": 1, "total": 1, "score": {"$meta": "searchScore"}}}]</text>
+      <param name="city" type="string">Boston</param>
+      <param name="min" type="double">100</param>
+    </query>
+    <query name="status-facets" weight="1" min-results="1" max-results="1">
+      <text>[{"$searchMeta": {"index": "orders_text", "facet": {
+               "operator": {"exists": {"path": "customer"}},
+               "facets": {"byStatus": {"type": "string", "path": "status"}}}}}]</text>
+    </query>
+  </queries>
+</stresstest>

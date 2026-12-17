@@ -1,0 +1,20 @@
+<!--
+  Atlas Search and Vector Search indexes. Needs Atlas, or a local Atlas
+  deployment from the Atlas CLI (atlas deployments setup, type local); the
+  community server has no search. Indexes build in the background, so wait
+  until they are queryable.
+-->
+<stresstest>
+  <testtype>SetupTester</testtype>
+  <adapter>mongodb</adapter>
+  <target>orders_import</target>
+  <commands>
+    <command>search-index orders_text {"mappings": {"dynamic": false, "fields": {
+      "customer": {"type": "string"}, "status": {"type": "token"},
+      "shipTo": {"type": "document", "fields": {"city": {"type": "string"}}},
+      "total": {"type": "number"}}}}</command>
+    <!-- <command>vector-index orders_vectors {"fields": [{"type": "vector", "path": "embedding",
+           "numDimensions": 1536, "similarity": "cosine"}]}</command> -->
+    <command>wait-search-index orders_text 600</command>
+  </commands>
+</stresstest>

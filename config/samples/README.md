@@ -11,6 +11,7 @@ project directory.
 | `stress-config.xml` | `SleepTester` load plus a scheduled test, no system needed. `./run-sample.sh` |
 | `db/db-stress-config.xml` | Database setup, then loaders, a CRUD mix and queries side by side, against the in-memory adapter. `./run-sample.sh -s config/samples/db/db-stress-config.xml` |
 | `mongodb/mongo-stress-config.xml` | MongoDB at the server in `mongodb/connectInfo.xml`. Setup: a fresh database and indexes, a generated load that writes generated queries, and a directory import. Then a CRUD mix, CRUD lifecycles, hand-written queries and generated queries side by side. `./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml` |
+| `mongodb/atlas-search-config.xml` | Atlas Search: import the sample orders, build a search index, then run search queries alongside generated queries. `./run-sample.sh -s config/samples/mongodb/atlas-search-config.xml -c config/samples/mongodb/connectInfo-atlas.xml` |
 
 ## Test files: one or more per tester type
 
@@ -35,6 +36,8 @@ Run any single file with
 | `MongoQueryTester` | `mongodb/query-generated.xml` | Runs the queries `load-test.xml` generated |
 | `MongoQueryTester` | `mongodb/query-import.xml` | Generates its own queries by sampling the collection |
 | `SetupTester` | `mongodb/setup.xml` | Fresh database and indexes |
+| `SetupTester` | `mongodb/search-setup.xml` | Atlas Search index, waiting until it can be queried (Atlas only) |
+| `MongoQueryTester` | `mongodb/query-search.xml` | `$search` text, fuzzy and compound queries, and `$searchMeta` facets (Atlas only) |
 
 The `db/` samples use `<adapter>memory</adapter>`, the built-in in-memory
 database, and need nothing installed. `db/load-test.xml` and
@@ -49,7 +52,8 @@ its own, use
 | File | Purpose |
 |---|---|
 | `connectInfo.xml` | Servers, credentials and user pools |
-| `mongodb/connectInfo.xml` | The MongoDB server and options for the MongoDB samples |
+| `mongodb/connectInfo.xml` | A local MongoDB, for the MongoDB samples |
+| `mongodb/connectInfo-atlas.xml` | MongoDB Atlas: add `-c config/samples/mongodb/connectInfo-atlas.xml` to run any MongoDB sample against Atlas. Credentials come from environment variables. Includes the Atlas checklist. |
 | `mongodb/data/` | 800 sample orders in three files, for directory loading |
 | `templates/fields.xml`, `db/fields.xml` | Data generator fields (names, emails, numbers, dates, ...) |
 | `templates/order.json`, `templates/customer.xml` | Text and XML templates for generated documents |
