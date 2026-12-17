@@ -354,12 +354,18 @@ The same tests run against either. Only the connection file changes:
 
 ```bash
 # local (config/samples/mongodb/connectInfo.xml: mongodb://localhost:27017)
-./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml
+./run-mongo-local.sh               # starts a Homebrew-installed server if it is down
+./run-mongo-local.sh --tests       # unit tests, including the ones that need a server
 
 # Atlas: credentials come from environment variables, never from a file
 export ATLAS_URI='mongodb+srv://cluster0.abcde.mongodb.net' ATLAS_USER=stampede ATLAS_PASSWORD='...'
-./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml -c config/samples/mongodb/connectInfo-atlas.xml
+./run-mongo-atlas.sh               # the same tests, through connectInfo-atlas.xml
+./run-mongo-atlas.sh --search      # Atlas Search sample
+./run-mongo-atlas.sh --tests
 ```
+
+Add `--build` after changing the code, to rebuild the jar first. Both scripts run `run-sample.sh`, which is the same as:
+`./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml [-c config/samples/mongodb/connectInfo-atlas.xml]`.
 
 What's different about Atlas:
 

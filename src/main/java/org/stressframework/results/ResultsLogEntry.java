@@ -24,9 +24,11 @@ package org.stressframework.results;
 public class ResultsLogEntry implements Cloneable {
 
   private String identifier;
+  // System.nanoTime(): monotonic, so elapsed times are never negative when the wall clock is adjusted
   private long createTime;
   private long startTime;
-  private long finishTime = 0L;
+  private boolean stopped = false;
+  private long finishTime;
   private boolean passed = false;
   private String info;
 
@@ -36,7 +38,7 @@ public class ResultsLogEntry implements Cloneable {
 
   public ResultsLogEntry(String identifier) {
     this.identifier = identifier;
-    this.createTime = this.startTime = System.currentTimeMillis();
+    this.createTime = this.startTime = System.nanoTime();
   }
 
   @Override
@@ -49,21 +51,22 @@ public class ResultsLogEntry implements Cloneable {
   }
 
   public void startTimer() {
-    startTime = System.currentTimeMillis();
+    startTime = System.nanoTime();
   }
 
   public void stopTimer() {
-    finishTime = System.currentTimeMillis();
+    finishTime = System.nanoTime();
+    stopped = true;
   }
 
   /** Milliseconds from start to stop, or 0 if not stopped. */
   public long getElapsedRunTime() {
-    return finishTime == 0L ? 0L : finishTime - startTime;
+    return stopped ? (finishTime - startTime) / 1_000_000L : 0L;
   }
 
   /** Milliseconds from creation to stop, or 0 if not stopped. */
   public long getElapsedTotalTime() {
-    return finishTime == 0L ? 0L : finishTime - createTime;
+    return stopped ? (finishTime - createTime) / 1_000_000L : 0L;
   }
 
   public void setPassFail(boolean passed) {
