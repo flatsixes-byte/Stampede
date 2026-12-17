@@ -5,6 +5,7 @@
 #   ./run-mongo-local.sh --soak     # 15-minute run; watch http://localhost:26669/Stats
 #   ./run-mongo-local.sh --stall-demo  # 3-minute run in which one user hangs on purpose,
 #                                   # to show a stalled thread abandoned and recovering
+#   ./run-mongo-local.sh --profile-demo  # 3-minute run with a load profile: ramp, hold, spike
 #   ./run-mongo-local.sh --tests    # unit tests, including the ones that need a server
 #   ./run-mongo-local.sh --build    # rebuild the jar first (after changing the code)
 # Anything else is passed on to StressTestMain, e.g. -l 3 to loop three times.
@@ -16,14 +17,15 @@ set -e
 STRESS_HOME="$(cd "$(dirname "$0")" && pwd)"
 URI="${MONGODB_URI:-mongodb://localhost:27017}"
 
-tests=false build=false soak=false stall_demo=false
+tests=false build=false soak=false stall_demo=false profile_demo=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --soak) soak=true ;;
     --tests) tests=true ;;
     --build) build=true ;;
     --stall-demo) stall_demo=true ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --profile-demo) profile_demo=true ;;
+    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) break ;;
   esac
   shift
@@ -58,6 +60,9 @@ fi
 config=config/samples/mongodb/mongo-stress-config.xml
 if $soak; then
   config=config/samples/mongodb/mongo-soak-config.xml
+fi
+if $profile_demo; then
+  config=config/samples/mongodb/mongo-profile-config.xml
 fi
 if ! $stall_demo; then
   exec ./run-sample.sh -s "$config" "$@"

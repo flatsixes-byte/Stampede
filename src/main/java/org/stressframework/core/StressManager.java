@@ -69,6 +69,8 @@ public class StressManager implements CommandHandler {
   private volatile int maxUsers;
   private volatile boolean doShutdown = false;
   private int nextTestToStart = 0;
+  private long loadStartNanos;
+  private boolean warmingUp;
   private int lastCurrentRunning = -1;
   private long lastStatsMillis = System.currentTimeMillis();
 
@@ -212,11 +214,21 @@ public class StressManager implements CommandHandler {
     long poll = Math.max(10L, config.getPollIntervalMillis());
     try {
       runSetupTests();
+      loadStartNanos = System.nanoTime();
+      warmingUp = config.getWarmUpSeconds() > 0;
       startNextUserSet(maxUsers);
       System.out.println("Started The Tests");
+      if (warmingUp) {
+        System.out.println("warming up for " + config.getWarmUpSeconds() + " s: statistics start after that");
+      }
 
       while (!doShutdown && usersStarted.get() < config.getTotalUsers()) {
-        Thread.sleep(poll);
+        Thread.sleep(untilNextCheck(poll));
+        checkWarmUp();
+        if (allLoadProfilesFinished()) {
+          System.out.println("every test's load profile has ended");
+          break;
+        }
         int running = updateRunning();
         threadMgr.reapFinished();
         if (!doShutdown && maxUsers - running > 0 && running <= minUsers) {
@@ -236,10 +248,11 @@ public class StressManager implements CommandHandler {
       // wind down: let running threads finish; scheduled tests keep
       // firing while load is still being applied
       while (updateRunning() > 0) {
+        checkWarmUp();
         threadMgr.reapFinished();
         System.out.println(TimeUtils.logTimestamp() + " waiting for " + lastCurrentRunning + " running test(s)");
         maybePublishStats(false);
-        Thread.sleep(poll);
+        Thread.sleep(untilNextCheck(poll));
       }
       threadMgr.reapFinished();
       if (scheduler != null) {
@@ -280,6 +293,7 @@ public class StressManager implements CommandHandler {
       System.out.println("no stress-tests configured");
       return;
     }
+    int passed = 0;
     for (int i = 0; i < count && !doShutdown && usersStarted.get() < config.getTotalUsers(); i++) {
       String file;
       synchronized (this) {
@@ -288,9 +302,18 @@ public class StressManager implements CommandHandler {
         }
         file = testFiles.get(nextTestToStart++);
       }
+      if (StressContext.isLoadFinished(PathExpander.expand(file))) {
+        // its load profile has ended: no more users for it
+        if (++passed >= testFiles.size()) {
+          break;
+        }
+        i--;
+        continue;
+      }
       if (!threadMgr.addUser(file)) {
         break;
       }
+      passed = 0;
       usersStarted.incrementAndGet();
     }
     publish("StressManager.nextTestToStart", Integer.toString(nextTestToStart));
@@ -324,6 +347,46 @@ public class StressManager implements CommandHandler {
     if (testFile != null) {
       testFiles.add(testFile);
     }
+  }
+
+  /** True when every test file has a load profile and all of them have ended. */
+  private boolean allLoadProfilesFinished() {
+    for (String file : testFiles) {
+      if (!StressContext.isLoadFinished(PathExpander.expand(file))) {
+        return false;
+      }
+    }
+    return !testFiles.isEmpty();
+  }
+
+  /** The poll interval, shortened so the warm-up ends on time. */
+  private long untilNextCheck(long poll) {
+    if (!warmingUp) {
+      return poll;
+    }
+    long left = (loadStartNanos + config.getWarmUpSeconds() * 1_000_000_000L - System.nanoTime()) / 1_000_000L;
+    return Math.max(10L, Math.min(poll, left));
+  }
+
+  /** Ends the warm-up when it is over: the statistics start again from then. */
+  private void checkWarmUp() {
+    long elapsedNanos = System.nanoTime() - loadStartNanos;
+    if (!warmingUp || elapsedNanos < config.getWarmUpSeconds() * 1_000_000_000L) {
+      return;
+    }
+    warmingUp = false;
+    ResponseTimeStats.global().reset();
+    String what = "warm-up over after " + config.getWarmUpSeconds() + " s: statistics start now;"
+        + " earlier operations are still in operations.csv.gz";
+    System.out.println(what);
+    if (runLog != null) {
+      runLog.logMessage(what);
+    }
+    RunResults.logEvent("WARM-UP END", "", "", "", elapsedNanos, what);
+    if (run != null) {
+      run.putInfo("warm_up_sec", Long.toString(config.getWarmUpSeconds()));
+    }
+    publish("StressManager.warm_up", "over");
   }
 
   /** Exit code of a run that completed but missed one or more of its SLOs. */

@@ -213,7 +213,7 @@ public final class RunResults {
     }
     try {
       events.write(TimeUtils.isoTimestamp(System.currentTimeMillis()) + "," + event + "," + Csv.field(thread)
-          + "," + Csv.field(test) + "," + Csv.field(operation) + "," + Csv.millis(runningNanos) + ","
+          + "," + Csv.field(test) + "," + Csv.field(operation) + "," + (runningNanos < 0 ? "" : Csv.millis(runningNanos)) + ","
           + Csv.field(detail) + "\n");
       events.flush();
     } catch (IOException e) {

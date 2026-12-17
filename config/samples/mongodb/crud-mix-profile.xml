@@ -1,0 +1,43 @@
+<!--
+  The mongo-mix workload (as in crud-mix.xml) driven by a load profile: a
+  total arrival rate for all of this test's users, in stages, with random
+  (Poisson) gaps between starts the way independent users arrive. The test
+  ends when the last stage does. Used by mongo-profile-config.xml.
+-->
+<stresstest>
+  <testtype perf="true">MongoCRUDTester</testtype>
+  <target>orders</target>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>mongo-mix</operation-name>
+  <load arrivals="poisson">
+    <stage duration="30s" rate="200"/>       <!-- steady -->
+    <stage duration="60s" to-rate="2000"/>   <!-- ramp up -->
+    <stage duration="30s" rate="2000"/>      <!-- hold -->
+    <stage duration="10s" rate="6000"/>      <!-- spike -->
+    <stage duration="30s" rate="2000"/>      <!-- recovery -->
+  </load>
+  <parameters>
+    <param name="field-config">${STRESS_HOME}/config/samples/db/fields.xml</param>
+    <param name="mode">mix</param>
+    <param name="read-weight">60</param>
+    <param name="update-weight">20</param>
+    <param name="insert-weight">8</param>
+    <param name="delete-weight">2</param>
+    <param name="initial-records">100</param>
+    <param name="update-style">inc</param>
+    <param name="write-concern">majority</param>
+  </parameters>
+  <record>
+    <field name="_id"          type="long"      key="true">${SEQ}</field>
+    <field name="customer"     type="string">${__NAME__}</field>
+    <field name="email"        type="string">${__EMAIL__}</field>
+    <field name="qty"          type="int"       update="true">${__QUANTITY__}</field>
+    <field name="status"       type="string"    update="true">${__STATUS__}</field>
+    <field name="address.city" type="string">${__CITY__}</field>
+    <field name="ordered"      type="timestamp">${__ORDER_DATE__}</field>
+  </record>
+  <query-generation>
+    <weight>10</weight>                          <!-- query operations among the mix weights above -->
+  </query-generation>
+</stresstest>

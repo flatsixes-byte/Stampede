@@ -178,11 +178,67 @@ public abstract class IterativeStressTester extends StressTester {
       return nextStart;
     }
     long skip = behind - maxBacklog;
+    recordSkipped(operation, skip, "was " + behind + " operations behind schedule");
+    return nextStart + skip * intervalNanos;
+  }
+
+  /** Spin for the last part of a wait: sleeping is not that precise. */
+  static final long SPIN_NANOS = 100_000L;
+
+  /**
+   * Waits until {@code targetNanos} (System.nanoTime) without starting late.
+   * A plain sleep wakes late by a share of its length: macOS lets a timer
+   * fire up to 25% late (at most about 5 ms) to save power, so an 80 ms
+   * sleep wakes about 4 ms late, and with a schedule that lateness would be
+   * counted as response time. So this naps for three quarters of what is
+   * left (early even when the nap runs 25% over), again and again, and spins
+   * for the last 0.1 ms.
+   */
+  static void sleepUntil(long targetNanos) throws InterruptedException {
+    long remaining;
+    while ((remaining = targetNanos - System.nanoTime()) > SPIN_NANOS) {
+      long nap = remaining * 3 / 4 - SPIN_NANOS;
+      if (nap <= 0) {
+        break;
+      }
+      // parkNanos, not Thread.sleep: sleep(ms, ns) rounds up to whole milliseconds
+      java.util.concurrent.locks.LockSupport.parkNanos(nap);
+      if (Thread.interrupted()) {
+        throw new InterruptedException();
+      }
+    }
+    while (targetNanos - System.nanoTime() > 0) {
+      if (Thread.interrupted()) {
+        throw new InterruptedException();
+      }
+      Thread.onSpinWait();
+    }
+  }
+
+  private void recordSkipped(String operation, long skip, String why) {
     ResponseTimeStats.global().recordSkipped(operation, skip);
     RunResults.logSkipped(threadName, getTestFileName(), operation, skip);
-    logMessage("thread " + threadName + " " + operation + " was " + behind
-        + " operations behind schedule; skipped " + skip + " (max-backlog " + maxBacklog + ")");
-    return nextStart + skip * intervalNanos;
+    logMessage("thread " + threadName + " " + operation + " " + why + "; skipped " + skip
+        + " (max-backlog " + testData.getMaxBacklog() + ")");
+  }
+
+  /** Logs what a claim on the shared load schedule reported: skips, a new stage, falling behind. */
+  private void reportClaim(String operation, LoadSchedule schedule, LoadSchedule.Claim claim) {
+    if (claim.skipped > 0) {
+      recordSkipped(operation, claim.skipped, "fell behind the load profile");
+    }
+    if (claim.newStage >= 0) {
+      String what = operation + " " + schedule.getProfile().describe(claim.newStage);
+      logMessage(what);
+      RunResults.logEvent("STAGE", threadName, getTestFileName(), operation, -1,
+          schedule.getProfile().label(claim.newStage) + " | " + what);
+    }
+    if (claim.behindSeconds > 0) {
+      String what = String.format(java.util.Locale.ROOT, "%s is %.1f s behind its load profile: every user is busy;"
+          + " add users (max-users) or the system cannot take this rate", operation, claim.behindSeconds);
+      logMessage(what);
+      RunResults.logEvent("BEHIND", threadName, getTestFileName(), operation, -1, what);
+    }
   }
 
   @Override
@@ -192,6 +248,11 @@ public abstract class IterativeStressTester extends StressTester {
     String operation = getOperationName();
     int loops = Math.max(1, testData.getNumOfLoops());
     int iterations = Math.max(1, testData.getIterations());
+    LoadProfile profile = testData.getLoadProfile();
+    LoadSchedule schedule = profile == null ? null
+        : StressContext.getLoadSchedule(testData.getDataFileName(), profile);
+    // with a load profile the test runs until the profile ends
+    long operations = schedule != null ? Long.MAX_VALUE : (long) loops * iterations;
     long duration = testData.getDurationSeconds();
     long deadline = duration > 0 ? System.currentTimeMillis() + duration * 1000L : Long.MAX_VALUE;
     double rate = testData.getRate();
@@ -205,75 +266,81 @@ public abstract class IterativeStressTester extends StressTester {
       // the schedule starts once connected, so connecting is not counted as waiting
       long nextStart = System.nanoTime();
       outer:
-      for (int loop = 0; loop < loops && alive; loop++) {
-        for (int i = 0; i < iterations && alive; i++) {
-          if (System.currentTimeMillis() >= deadline) {
+      for (long n = 0; n < operations && alive; n++) {
+        if (System.currentTimeMillis() >= deadline) {
+          break outer;
+        }
+        boolean paced = schedule != null || intervalNanos > 0;
+        long scheduledStart;
+        if (schedule != null) {
+          LoadSchedule.Claim claim = schedule.claim(System.nanoTime(), testData.getMaxBacklog());
+          reportClaim(operation, schedule, claim);
+          if (claim.end) {
             break outer;
           }
+          scheduledStart = claim.startNanos;
+        } else {
           if (intervalNanos > 0) {
             nextStart = skipBacklog(operation, nextStart, intervalNanos);
           }
-          long scheduledStart = nextStart;
-          if (intervalNanos > 0) {
-            // after a stall the wait is negative, so the backlog is sent at once
-            long wait = nextStart - System.nanoTime();
-            if (wait > 0) {
-              Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L));
-            }
-            nextStart += intervalNanos;
-          }
+          scheduledStart = nextStart;
+          nextStart += intervalNanos;
+        }
+        if (paced) {
+          // after a stall the start is already past, so the backlog is sent at once
+          sleepUntil(scheduledStart);
+        }
 
-          ResultsLogEntry entry = new ResultsLogEntry("thread " + threadName + " " + operation + " " + iterationCount);
-          if (intervalNanos > 0) {
-            entry.setScheduledStart(scheduledStart);
-          }
-          entry.startTimer();
-          StallWatchdog.Watch watch = watchdog.begin(this, operation, testData.getMaxTimeMillis());
-          boolean ok;
-          try {
-            ok = runIteration(iterationCount);
-          } catch (InterruptedException e) {
-            if (watch == null || !watch.isStalled()) {
-              Thread.currentThread().interrupt();
-              break outer;
-            }
-            ok = false;
-            entry.setInfo(e.toString());
-          } catch (Exception e) {
-            ok = false;
-            entry.setInfo(e.toString());
-          } finally {
-            if (watch != null) {
-              watch.end();
-            }
-          }
-          boolean stalled = watch != null && watch.isStalled();
-          if (stalled) {
-            Thread.interrupted(); // clear the watchdog's interrupt
-            ok = false;
-            entry.setInfo("STALLED (over max time of " + watch.getMaxMillis() + " ms)"
-                + (entry.getInfo() == null ? "" : " " + entry.getInfo()));
-          }
-          if (workDone) {
+        ResultsLogEntry entry = new ResultsLogEntry("thread " + threadName + " " + operation + " " + iterationCount);
+        if (paced) {
+          entry.setScheduledStart(scheduledStart);
+        }
+        entry.startTimer();
+        StallWatchdog.Watch watch = watchdog.begin(this, operation, testData.getMaxTimeMillis());
+        boolean ok;
+        try {
+          ok = runIteration(iterationCount);
+        } catch (InterruptedException e) {
+          if (watch == null || !watch.isStalled()) {
+            Thread.currentThread().interrupt();
             break outer;
           }
-          entry.stopTimer();
-          entry.setPassFail(ok);
-          recordResult(operation, entry);
-
-          iterationCount++;
-          updateCounter(iterationCount);
-
-          if (stalled && alive) {
-            try {
-              recoverAfterStall();
-            } catch (Exception e) {
-              logMessage("thread " + threadName + " could not recover after a stall: " + e);
-            }
+          ok = false;
+          entry.setInfo(e.toString());
+        } catch (Exception e) {
+          ok = false;
+          entry.setInfo(e.toString());
+        } finally {
+          if (watch != null) {
+            watch.end();
           }
-          if (sleepConfigured && alive) {
-            sleepBetweenIterations();
+        }
+        boolean stalled = watch != null && watch.isStalled();
+        if (stalled) {
+          Thread.interrupted(); // clear the watchdog's interrupt
+          ok = false;
+          entry.setInfo("STALLED (over max time of " + watch.getMaxMillis() + " ms)"
+              + (entry.getInfo() == null ? "" : " " + entry.getInfo()));
+        }
+        if (workDone) {
+          break outer;
+        }
+        entry.stopTimer();
+        entry.setPassFail(ok);
+        recordResult(operation, entry);
+
+        iterationCount++;
+        updateCounter(iterationCount);
+
+        if (stalled && alive) {
+          try {
+            recoverAfterStall();
+          } catch (Exception e) {
+            logMessage("thread " + threadName + " could not recover after a stall: " + e);
           }
+        }
+        if (sleepConfigured && alive) {
+          sleepBetweenIterations();
         }
       }
     } finally {

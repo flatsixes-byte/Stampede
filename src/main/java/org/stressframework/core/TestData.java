@@ -85,6 +85,8 @@ public class TestData {
   public TestData() {
   }
 
+  private LoadProfile loadProfile;
+
   public TestData(String fileName) throws IOException {
     this.dataFileName = PathExpander.expand(fileName);
     Document doc = XmlUtils.parse(dataFileName);
@@ -118,6 +120,7 @@ public class TestData {
           break;
         case "operation-name": operationName = text; break;
         case "batchsize": batchSize = XmlUtils.parseInt(text, 1); break;
+        case "load": loadProfile = LoadProfile.fromElement(e); break;
         case "request_time_limit":
           minRequestTimeLimit = XmlUtils.parseInt(XmlUtils.childText(e, "min"), 0);
           maxRequestTimeLimit = XmlUtils.parseInt(XmlUtils.childText(e, "max"), 0);
@@ -231,6 +234,12 @@ public class TestData {
    * catch up; older ones are skipped and counted. -1 (default) means no limit.
    */
   public long getMaxBacklog() { return maxBacklog; }
+  /**
+   * The {@code <load>} profile: a total arrival rate, in stages, shared by
+   * every user of this test file. Null without one.
+   */
+  public LoadProfile getLoadProfile() { return loadProfile; }
+  public void setLoadProfile(LoadProfile p) { loadProfile = p; }
   public void setMaxBacklog(long n) { maxBacklog = n; }
   /** Maximum random sleep between operations, in milliseconds. */
   public int getMaxSleepTime() { return maxSleepTime; }

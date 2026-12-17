@@ -1,0 +1,35 @@
+<!--
+  LOAD PROFILE DEMO: about 3 minutes of the mongo-mix workload at a
+  changing total rate (crud-mix-profile.xml): 200 operations a second,
+  a ramp to 2000, a hold, a 10-second spike to 6000, and recovery.
+
+  Run it with ./run-mongo-local.sh and the profile-demo option, then open
+  the report it prints at the end: the throughput chart follows the
+  stages, and the response time chart shows whether the spike was absorbed.
+  The first 20 seconds are a warm-up, left out of the statistics.
+
+  The users are workers taking their start times from one shared
+  schedule. If they are all busy the schedule keeps its times and the
+  wait counts in the response times; a BEHIND event says to add users.
+-->
+<stress-config>
+  <connect-location>${STRESS_HOME}/config/samples/mongodb/connectInfo.xml</connect-location>
+  <min-users>16</min-users>
+  <max-users>16</max-users>
+  <total-users>16</total-users>
+  <max-minutes>5</max-minutes>
+  <telemetry-port>26667</telemetry-port>
+  <cmd-port>26666</cmd-port>
+  <watcher-port>26669</watcher-port>
+  <poll-interval>2</poll-interval>
+  <stats-interval>5</stats-interval>
+  <warm-up>20</warm-up>
+
+  <setup-locations>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/setup.xml</setup-location>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/load-test.xml</setup-location>
+  </setup-locations>
+  <stress-tests>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/crud-mix-profile.xml</test-location>
+  </stress-tests>
+</stress-config>

@@ -129,7 +129,11 @@ Put your jar on the classpath, for example
   <rate>20</rate>                               <!-- optional ops/sec per thread -->
   <sleeptime>0</sleeptime>                      <!-- optional random sleep 0..n ms between ops -->
   <maxtime>60</maxtime>                         <!-- optional: seconds before an op counts as stalled -->
-  <max-backlog>50</max-backlog>                 <!-- optional, with rate: cap on late ops sent to catch up -->
+  <max-backlog>50</max-backlog>                 <!-- optional, with rate or load: cap on late ops sent to catch up -->
+  <load arrivals="poisson">                     <!-- optional: total rate for all users, in stages; see Load profiles -->
+    <stage duration="5m" rate="100"/>
+    <stage duration="5m" to-rate="500"/>
+  </load>
   <operation-name>create-order</operation-name> <!-- statistics key -->
   <logoption>failures</logoption>               <!-- all | failures | none -->
   <logfilename>auto</logfilename>               <!-- auto = the stress config's results log -->
@@ -175,6 +179,7 @@ Scheduled tests add a trigger:
 | `watcher-port` | 26669 | HTTP telemetry page |
 | `poll-interval` | 15 | seconds between manager polls |
 | `stats-interval` | 60 | seconds between STATS lines and telemetry |
+| `warm-up` | 0 | seconds at the start of the load left out of the statistics, SLOs and summary. See [Warm-up](#warm-up) |
 | `output-interval` | | seconds between thread-state dumps |
 | `validation-threads` | 1 | size of the validation pool |
 | `max-time` | 60 | seconds before an operation counts as stalled; `0` turns it off; a test's `<maxtime>` overrides it. See [Stalls](#stalls-and-coordinated-omission) |
@@ -210,7 +215,7 @@ config (or first test file with `-t`), so runs are never mixed:
 ```
 results/2026-12-17_12-23-05_mongo-soak-config/
   operations.csv.gz   every operation: pass or fail, service and response time
-  events.csv          stall watchdog events: STALLED, ABANDONED, RECOVERED
+  events.csv          events: STALLED, ABANDONED, RECOVERED, STAGE, BEHIND, WARM-UP END
   telemetry.jsonl     a snapshot of the telemetry data every stats interval
   summary.csv         final statistics, one row per operation
   summary.json        the same, plus the run's settings and stall counts
@@ -329,7 +334,8 @@ be opened locally, attached or published anywhere. It shows:
 * the run's details, duration, operations, failures and stall counts,
 * the SLO results, if the config has any,
 * for a chosen operation, charts over time of operations per second,
-  p50/p99/max, and failures, with stall events marked. Percentiles are
+  p50/p99/max, and failures, with stall events and load profile stages
+  marked and the warm-up shaded. Percentiles are
   worked out for each time window from `operations.csv.gz` (not the
   cumulative figures), so a slowdown in the middle of a soak shows where it
   happened. The latency chart switches to a log scale when a stall dwarfs
@@ -445,6 +451,64 @@ Counts are published as `StressManager.stalled`, `StressManager.abandoned`,
 and are shown on the Stats page. Set `max-time` above the client's own
 timeouts (`timeout-ms`, `<timeout>`), so that the watchdog only catches what
 those miss: real hangs, driver bugs and connection-pool starvation.
+
+### Load profiles
+
+`<rate>` paces each thread on its own, so the total load depends on how
+many users run the test, and a thread that falls behind sends less. A
+`<load>` profile instead sets the **total** rate for a test file, in
+stages, shared by every user running it:
+
+```xml
+<load arrivals="poisson">
+  <stage duration="2m"  rate="100"/>      <!-- hold 100 operations a second -->
+  <stage duration="5m"  to-rate="500"/>   <!-- ramp from 100 to 500 -->
+  <stage duration="10m" rate="500"/>      <!-- hold -->
+  <stage duration="30s" rate="1500"/>     <!-- spike -->
+  <stage duration="5m"  rate="500"/>      <!-- recovery -->
+</load>
+```
+
+* `duration` is seconds, or a number with `s`, `m` or `h`. A stage with
+  `rate` holds it; with `to-rate` it ramps from the previous stage's rate
+  (or from its own `rate` when it has both). A rate of 0 pauses.
+* `arrivals="poisson"` (the default) spaces starts at random, the way
+  independent users arrive: real traffic comes in bursts, and a system
+  that copes only with evenly spaced requests is found out.
+  `arrivals="even"` spaces them exactly.
+* The users are workers taking their start times from one shared
+  schedule: the profile's rate is the total however many users there are.
+  If they are all busy the schedule keeps its times, and the wait counts in
+  the response times, so overload shows as rising response times rather
+  than as quietly lighter load. When a test falls more than a second
+  behind, a `BEHIND` event says so (add users, or the system cannot take
+  that rate). `<max-backlog>` works as with `<rate>`.
+* The test ends when its last stage does (`iterations` is ignored), and
+  the run ends when every test's profile has. `max-minutes` still applies.
+* Each stage start is logged as a `STAGE` event and marked on the report's
+  charts.
+
+`./run-mongo-local.sh --profile-demo` runs `mongo-profile-config.xml`: about
+3 minutes of the MongoDB mix at 200 a second, ramping to 2000, holding, a
+10-second spike to 6000 and recovery. Open the report it prints at the end
+to see the throughput follow the stages and the response times react.
+
+Waiting for a scheduled start is precise to a few microseconds: a plain
+sleep wakes late (macOS lets a timer fire up to 25% late to save power, a
+few milliseconds for an 80 ms sleep), which would be counted as response
+time, so Stampede naps in shrinking steps and spins for the last 0.1 ms.
+
+### Warm-up
+
+```xml
+<warm-up>60</warm-up>   <!-- in the stress config, seconds -->
+```
+
+leaves the first 60 seconds of load out of the statistics, SLOs, summary
+and comparisons, so JIT compilation, new connections and cold caches do not
+skew them. Those operations are still in `operations.csv.gz`, a
+`WARM-UP END` event is logged, and the report shades the warm-up on its
+charts.
 
 ## Database testing
 
@@ -603,6 +667,7 @@ The same tests run against either. Only the connection file changes:
 # local (config/samples/mongodb/connectInfo.xml: mongodb://localhost:27017)
 ./run-mongo-local.sh               # starts a Homebrew-installed server if it is down
 ./run-mongo-local.sh --tests       # unit tests, including the ones that need a server
+./run-mongo-local.sh --profile-demo  # a load profile: ramp, hold, spike (see Load profiles)
 
 # Atlas: credentials come from environment variables, never from a file
 export ATLAS_URI='mongodb+srv://cluster0.abcde.mongodb.net' ATLAS_USER=stampede ATLAS_PASSWORD='...'
