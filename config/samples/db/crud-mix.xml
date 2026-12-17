@@ -1,0 +1,35 @@
+<!-- A realistic weighted workload: 70% reads, 20% updates, 8% inserts, 2% deletes. -->
+<stresstest>
+  <testtype perf="true">CRUDTester</testtype>
+  <adapter>memory</adapter>               <!-- e.g. mongodb once that adapter exists -->
+  <connection>
+    <database>shop</database>
+    <!-- <uri>mongodb://localhost:27017</uri> <username>...</username> <password>${DB_PASSWORD}</password> -->
+    <options><option name="latency-ms">2</option></options>   <!-- in-memory adapter: simulated latency -->
+  </connection>
+  <target>orders</target>
+  <iterations>2000</iterations>
+  <duration>60</duration>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>orders-mix</operation-name>
+  <parameters>
+    <param name="field-config">${STRESS_HOME}/config/samples/db/fields.xml</param>
+    <param name="mode">mix</param>
+    <param name="read-weight">70</param>
+    <param name="update-weight">20</param>
+    <param name="insert-weight">8</param>
+    <param name="delete-weight">2</param>
+    <param name="initial-records">100</param>
+    <param name="cleanup">true</param>
+  </parameters>
+  <record>
+    <field name="_id"          type="long"      key="true">${SEQ}</field>
+    <field name="customer"     type="string">${__NAME__}</field>
+    <field name="email"        type="string">${__EMAIL__}</field>
+    <field name="qty"          type="int"       update="true">${__QUANTITY__}</field>
+    <field name="status"       type="string"    update="true">${__STATUS__}</field>
+    <field name="address.city" type="string">${__CITY__}</field>
+    <field name="ordered"      type="timestamp">${__ORDER_DATE__}</field>
+  </record>
+</stresstest>

@@ -39,3 +39,4 @@ build/
 ### IntelliJ workspace (machine-specific) ###
 .idea/workspace.xml
 .idea/misc.xml
+.idea/vcs.xml

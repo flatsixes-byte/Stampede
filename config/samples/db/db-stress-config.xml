@@ -1,0 +1,26 @@
+<!--
+  Database stress run: set up the target once, then run loaders, a CRUD
+  mix and queries side by side.   ./run-sample.sh -s config/samples/db/db-stress-config.xml
+-->
+<stress-config>
+  <min-users>3</min-users>
+  <max-users>6</max-users>
+  <total-users>12</total-users>
+  <max-minutes>10</max-minutes>
+  <results-logfile>${STRESS_HOME}/target/db-results.log</results-logfile>
+  <telemetry-port>26667</telemetry-port>
+  <cmd-port>26666</cmd-port>
+  <watcher-port>26669</watcher-port>
+  <poll-interval>2</poll-interval>
+  <stats-interval>10</stats-interval>
+
+  <setup-locations>
+    <setup-location>${STRESS_HOME}/config/samples/db/setup.xml</setup-location>
+  </setup-locations>
+  <stress-tests>
+    <test-location>${STRESS_HOME}/config/samples/db/load-test.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/db/crud-mix.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/db/query-test.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/db/crud-lifecycle.xml</test-location>
+  </stress-tests>
+</stress-config>

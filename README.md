@@ -112,7 +112,7 @@ Put your jar on the classpath, for example
 |---|---|
 | `SleepTester` | Simulated latency and failure rate. No dependencies; use it for trials and as a template. |
 | `HttpTester` | Any HTTP endpoint (`java.net.http`). Supports a URL and body generated from templates, expected status and body, headers and basic auth. |
-| `JdbcTester` | SQL against any JDBC database. Statements run round-robin and may contain generated-data tokens. |
+| `LoadTester`, `CRUDTester`, `QueryTester`, `SetupTester` | Generic database testers. See [Database testing](#database-testing). |
 | `SampleSchedule` | Scheduled job template (`ScheduleStressTester` + `PersistentStressJob`). |
 
 ## Test file reference
@@ -199,6 +199,68 @@ Connect with `telnet localhost 26666`, or script the commands with
 * **Telemetry**: `key: value` lines on the telemetry port, such as
   `testthread.3.counter`, `StressManager.maxusers` and `stats.create-order.p99`.
   You can also see them at `http://host:26669/` and `/telemetry.json`.
+
+## Database testing
+
+The `org.stressframework.db` package tests databases without being tied to
+any particular one. The testers deal only in generic **records**, which are
+maps of field names to values, and an **adapter** connects them to a
+specific database. Stampede includes an in-memory adapter (`memory`) for
+trying things out and for tests. Adapters for specific databases, such as
+MongoDB, can be added in their own packages.
+
+| Tester | Each iteration | Statistics |
+|---|---|---|
+| `SetupTester` | Runs adapter commands once (drop, create, indexes...). Usually listed in `setup-locations`. | `.command` |
+| `LoadTester` | Inserts one batch of generated records (`<batchsize>`, default 100). | `.insert-batch`, plus records/sec |
+| `CRUDTester` | **lifecycle**: create, read and verify, update, read and verify, delete, confirm it's gone. **mix**: weighted read/update/insert/delete over this thread's records. | One per step: `.create`, `.read`, `.update`... |
+| `QueryTester` | Runs one of several named queries, chosen by weight, and checks the result count is in range. | One per query name |
+
+A test file names the adapter, the connection, the target and the record shape:
+
+```xml
+<stresstest>
+  <testtype>CRUDTester</testtype>
+  <adapter>memory</adapter>                 <!-- registered name or class name -->
+  <connection>                              <!-- optional; overrides connectInfo.xml -->
+    <uri>mongodb://localhost:27017</uri>
+    <database>shop</database>
+    <password>${DB_PASSWORD}</password>     <!-- from an environment variable -->
+  </connection>
+  <target>orders</target>                   <!-- table / collection / ... -->
+  <iterations>1000</iterations>
+  <parameters>
+    <param name="field-config">fields.xml</param>
+    <param name="mode">lifecycle</param>    <!-- or mix -->
+    <param name="connection-mode">per-thread</param>
+  </parameters>
+  <record>
+    <field name="_id"          type="long" key="true">${SEQ}</field>
+    <field name="customer">${__NAME__}</field>
+    <field name="qty"          type="int"  update="true">${__QUANTITY__}</field>
+    <field name="address.city" update="true">${__CITY__}</field>
+  </record>
+</stresstest>
+```
+
+* **Field types:** `string`, `int`, `long`, `double`, `decimal`, `boolean`, `timestamp`, `date`, `uuid` or `auto`. Dotted names (`address.city`) become nested fields.
+* **Built-in values:** `${SEQ}` (a sequence shared by all threads, so keys are unique; `sequence-start` sets its first value), `${UUID}`, `${THREAD}`, `${ITERATION}` and `${NOW}`. They can be mixed with data generator tokens and `A`/`N` patterns.
+* **Connections:** `DatabaseConnectionInfo` combines a server from `connectInfo.xml` (threads are spread round-robin across servers and users) with the test file's `<connection>`. `DatabaseConnection` handles opening, closing, health checks and reconnecting after connection failures. Each connect is timed as `<operation>.connect`.
+* **`connection-mode`:** `per-thread` (default), `shared` (one client for all threads with the same settings; the adapter must be thread-safe) or `per-iteration` (a new connection every operation, for testing connection storms).
+* **Error categories:** failures are counted as `TIMEOUT`, `CONNECTION`, `DUPLICATE_KEY`, `CONFLICT`, `AUTHENTICATION`, `VERIFICATION` or `OTHER`. They're published as telemetry `db.errors.<category>` and shown in the results log.
+
+### Writing an adapter
+
+Implement `org.stressframework.db.DatabaseAdapter`, which has these methods:
+`open`, `ping`, `insert`, `insertBatch` (optional), `read`, `update`,
+`delete`, `query`, `execute` (optional), `classify` and `close`. Then list
+your class in `META-INF/services/org.stressframework.db.DatabaseAdapter`.
+The adapter is given a `DatabaseConnectionInfo` and never reads config files
+itself. Extend `AbstractDatabaseAdapterContractTest` (in the test sources)
+to check your adapter against the behaviour the testers rely on.
+`db.memory.InMemoryAdapter` is the reference implementation.
+
+Samples: `config/samples/db/`. See `config/samples/README.md` for an index of every sample.
 
 ## Test data generation
 

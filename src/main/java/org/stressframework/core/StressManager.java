@@ -192,9 +192,10 @@ public class StressManager implements CommandHandler {
   /**
    * Runs the stress test until it ends, then shuts down every service.
    *
-   * @return 0 on normal completion
+   * @return 0 on normal completion, 1 if the run failed (e.g. a setup test failed)
    */
   public int runTests() {
+    int exitCode = 0;
     long start = System.currentTimeMillis();
     long poll = Math.max(10L, config.getPollIntervalMillis());
     try {
@@ -236,14 +237,16 @@ public class StressManager implements CommandHandler {
       Thread.currentThread().interrupt();
       threadMgr.stopAllTests();
     } catch (RuntimeException e) {
+      exitCode = 1;
+      System.out.println("StressManager stopped: " + e.getMessage());
       e.printStackTrace();
       threadMgr.stopAllTests();
     } finally {
       maybePublishStats(true);
       shutdownServices();
     }
-    System.out.println("StressManager has completed");
-    return 0;
+    System.out.println(exitCode == 0 ? "StressManager has completed" : "StressManager failed");
+    return exitCode;
   }
 
   private int updateRunning() {
