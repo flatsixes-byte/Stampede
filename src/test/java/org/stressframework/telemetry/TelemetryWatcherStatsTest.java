@@ -1,0 +1,57 @@
+/*
+ * Copyright 2003-2026 Larry Ratcliff
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+ * this file except in compliance with the License. You may obtain a copy of the
+ * License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed
+ * under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+ * CONDITIONS OF ANY KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations under the License.
+ */
+package org.stressframework.telemetry;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Map;
+import java.util.TreeMap;
+import org.junit.jupiter.api.Test;
+
+class TelemetryWatcherStatsTest {
+
+  @Test
+  void oneRowPerOperationIncludingDottedStepNames() {
+    Map<String, String> data = new TreeMap<>();
+    data.put("StressManager.current_running", "7");
+    data.put("stats.mongo-crud.count", "900");
+    data.put("stats.mongo-crud.failures", "0");
+    data.put("stats.mongo-crud.p99_ms", "2179");
+    data.put("stats.mongo-crud.create.count", "900");
+    data.put("stats.mongo-crud.create.failures", "3");
+    data.put("stats.mongo-crud.create.p50_ms", "85");
+    data.put("other.value", "x");
+    String html = TelemetryWatcher.statsTable(data);
+    assertTrue(html.contains("Tests running now: <b>7</b>"), html);
+    assertTrue(html.contains("<b>mongo-crud</b>"), html);
+    assertTrue(html.contains("&nbsp;mongo-crud.create</td>"), html);
+    assertTrue(html.contains(">2179<"), html);
+    assertTrue(html.contains("background:#fdd"), "failing step highlighted: " + html);
+    assertTrue(!html.contains("other"), html);
+  }
+
+  @Test
+  void explainsAnEmptyTable() {
+    assertTrue(TelemetryWatcher.statsTable(new TreeMap<>()).contains("No results yet"));
+  }
+
+  @Test
+  void completedThreadsAreNamedFinished() {
+    assertEquals("Thread -1", TelemetryWatcher.threadLabel("-1", "SetupTester"));
+    assertEquals("Finished setup 1", TelemetryWatcher.threadLabel("-1", "Finished"));
+    assertEquals("Finished setup 3", TelemetryWatcher.threadLabel("-3", "Finished"));
+    assertEquals("Thread 4", TelemetryWatcher.threadLabel("4", "MongoCRUDTester"));
+    assertEquals("Finished user 4", TelemetryWatcher.threadLabel("4", "Finished"));
+  }
+}

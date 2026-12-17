@@ -156,6 +156,8 @@ public class StressManager implements CommandHandler {
     if (telemetryServer != null && config.getWatcherPort() != StressConfig.DISABLED) {
       telemetryWatcher = new TelemetryWatcher(telemetryServer);
       telemetryWatcher.setHttpPort(config.getWatcherPort());
+      // refresh the pages as often as the stats are published
+      telemetryWatcher.setRefreshSeconds((int) Math.max(2, config.getStatsIntervalMillis() / 1000));
       telemetryWatcher.initialize();
       if (cmdProcessor != null) {
         cmdProcessor.addHandler(telemetryWatcher);

@@ -1,0 +1,33 @@
+<!--
+  A longer MongoDB run (a soak test): the same setup and tests as
+  mongo-stress-config.xml, but users keep starting for 15 minutes, with
+  4 to 10 running at a time. Watch it live at http://localhost:26669/Stats
+    ./run-mongo-local.sh or ./run-mongo-atlas.sh, with the soak option
+  On the free Atlas tier, keep max-users x max-pool-size under 500 connections.
+-->
+<stress-config>
+  <connect-location>${STRESS_HOME}/config/samples/mongodb/connectInfo.xml</connect-location>
+  <min-users>4</min-users>
+  <max-users>10</max-users>
+  <total-users>100000</total-users>   <!-- effectively unlimited: max-minutes ends the run -->
+  <max-minutes>15</max-minutes>
+  <results-logfile>${STRESS_HOME}/target/mongo-soak-results.log</results-logfile>
+  <telemetry-port>26667</telemetry-port>
+  <cmd-port>26666</cmd-port>
+  <watcher-port>26669</watcher-port>
+  <poll-interval>2</poll-interval>
+  <stats-interval>10</stats-interval>
+
+  <setup-locations>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/setup.xml</setup-location>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/load-test.xml</setup-location>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/load-directory.xml</setup-location>
+  </setup-locations>
+  <stress-tests>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/crud-mix.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/crud-lifecycle.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/query-test.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/query-generated.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/query-import.xml</test-location>
+  </stress-tests>
+</stress-config>

@@ -129,6 +129,8 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
       String prefix = queryToMap(ex.getRequestURI().getRawQuery()).getOrDefault("prefix", "");
       respondHtml(ex, prefixPage("Telemetry" + (prefix.isEmpty() ? "" : " - " + prefix), prefix));
     });
+    httpServer.createContext("/Stats", ex -> respondHtml(ex, page(title + " - Response times",
+        statsTable(telemetryData), true)));
     httpServer.createContext("/TelemetryItem", this::handleItem);
     httpServer.createContext("/telemetry.json", this::handleJson);
     httpServer.start();
@@ -177,6 +179,7 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     }
     StringBuilder body = new StringBuilder();
     body.append("<ul>")
+        .append("<li><a href=\"/Stats\">Response times and throughput</a> (live)</li>")
         .append("<li><a href=\"/TelemetryList\">Active test threads</a></li>")
         .append("<li><a href=\"/StressManager\">Stress manager state</a></li>")
         .append("<li><a href=\"/Telemetry\">All telemetry</a></li>")
@@ -231,13 +234,15 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     }
     body.append("</tr>");
     for (Map.Entry<String, Map<String, String>> row : rows.entrySet()) {
-      body.append("<tr><td>Thread ").append(esc(row.getKey())).append("</td>");
+      body.append("<tr><td>").append(esc(threadLabel(row.getKey(), row.getValue().get("testname")))).append("</td>");
       for (String c : columns) {
         body.append("<td>").append(esc(row.getValue().getOrDefault(c, ""))).append("</td>");
       }
       body.append("</tr>");
     }
     body.append("</table>");
+    body.append("<p>Negative thread numbers (-1, -2, ...) are the setup tests. They run first, in order,"
+        + " and are finished before the users (0, 1, ...) start.</p>");
     return page(title + " - Thread Status", body.toString(), true);
   }
 
@@ -278,6 +283,51 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     respond(ex, 200, "application/json", json.toString());
   }
 
+  private static final String[][] STATS_COLUMNS = {
+      {"count", "count"}, {"failures", "failures"}, {"p50_ms", "p50 ms"}, {"p95_ms", "p95 ms"},
+      {"p99_ms", "p99 ms"}, {"max_ms", "max ms"}, {"mean_ms", "mean ms"}, {"throughput_per_sec", "per sec"}};
+
+  /**
+   * One row per operation from the {@code stats.<operation>.<metric>} telemetry
+   * the stress manager publishes every stats interval. Operation names may
+   * contain dots (mongo-crud.create), so the metric is what follows the last one.
+   */
+  static String statsTable(Map<String, String> data) {
+    Map<String, Map<String, String>> rows = new java.util.TreeMap<>();
+    for (Map.Entry<String, String> e : data.entrySet()) {
+      String key = e.getKey();
+      int dot = key.lastIndexOf('.');
+      if (key.startsWith("stats.") && dot > "stats.".length()) {
+        rows.computeIfAbsent(key.substring("stats.".length(), dot), k -> new java.util.HashMap<>())
+            .put(key.substring(dot + 1), e.getValue());
+      }
+    }
+    StringBuilder sb = new StringBuilder();
+    String running = data.get("StressManager.current_running");
+    if (running != null) {
+      sb.append("<p>Tests running now: <b>").append(esc(running)).append("</b></p>");
+    }
+    if (rows.isEmpty()) {
+      return sb.append("<p>No results yet: they appear after the first stats interval.</p>").toString();
+    }
+    sb.append("<table><tr><th>operation</th>");
+    for (String[] c : STATS_COLUMNS) {
+      sb.append("<th>").append(c[1]).append("</th>");
+    }
+    sb.append("</tr>");
+    for (Map.Entry<String, Map<String, String>> row : rows.entrySet()) {
+      boolean step = row.getKey().contains(".");
+      boolean failing = !"0".equals(row.getValue().getOrDefault("failures", "0"));
+      sb.append("<tr").append(failing ? " style=\"background:#fdd\"" : "").append("><td>")
+          .append(step ? "&nbsp;&nbsp;&nbsp;" + esc(row.getKey()) : "<b>" + esc(row.getKey()) + "</b>").append("</td>");
+      for (String[] c : STATS_COLUMNS) {
+        sb.append("<td style=\"text-align:right\">").append(esc(row.getValue().getOrDefault(c[0], ""))).append("</td>");
+      }
+      sb.append("</tr>");
+    }
+    return sb.append("</table><p>Times are in milliseconds, cumulative since the run started.</p>").toString();
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private String page(String heading, String body, boolean autoRefresh) {
@@ -304,6 +354,19 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     try (OutputStream os = ex.getResponseBody()) {
       os.write(bytes);
     }
+  }
+
+  /** "Thread n" while running; "Finished setup n" or "Finished user n" once complete. */
+  static String threadLabel(String id, String status) {
+    if ("Finished".equals(status)) {
+      try {
+        int n = Integer.parseInt(id);
+        return n < 0 ? "Finished setup " + (-n) : "Finished user " + n;
+      } catch (NumberFormatException e) {
+        return "Finished " + id;
+      }
+    }
+    return "Thread " + id;
   }
 
   private static int compareIds(String a, String b) {

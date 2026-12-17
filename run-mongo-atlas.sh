@@ -3,6 +3,7 @@
 #
 #   ./run-mongo-atlas.sh            # setup, load, CRUD and query tests
 #   ./run-mongo-atlas.sh --search   # Atlas Search sample: search index and $search queries
+#   ./run-mongo-atlas.sh --soak     # 15-minute run; watch http://localhost:26669/Stats
 #   ./run-mongo-atlas.sh --tests    # unit tests, including the ones that need a server
 #   ./run-mongo-atlas.sh --build    # rebuild the jar first (after changing the code)
 # Anything else is passed on to StressTestMain, e.g. -l 3 to loop three times.
@@ -15,13 +16,14 @@ set -e
 STRESS_HOME="$(cd "$(dirname "$0")" && pwd)"
 SAMPLES=config/samples/mongodb
 
-search=false tests=false build=false
+search=false tests=false build=false soak=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --search) search=true ;;
+    --soak) soak=true ;;
     --tests) tests=true ;;
     --build) build=true ;;
-    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) break ;;
   esac
   shift
@@ -48,9 +50,10 @@ fi
 if $build; then
   mvn -q -B -ntp -DskipTests package
 fi
+config=$SAMPLES/mongo-stress-config.xml
 if $search; then
   config=$SAMPLES/atlas-search-config.xml
-else
-  config=$SAMPLES/mongo-stress-config.xml
+elif $soak; then
+  config=$SAMPLES/mongo-soak-config.xml
 fi
 exec ./run-sample.sh -s "$config" -c $SAMPLES/connectInfo-atlas.xml "$@"
