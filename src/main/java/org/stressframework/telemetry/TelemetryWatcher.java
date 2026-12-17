@@ -246,7 +246,53 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     body.append("</table>");
     body.append("<p>Negative thread numbers (-1, -2, ...) are the setup tests. They run first, in order,"
         + " and are finished before the users (0, 1, ...) start.</p>");
+    body.append(abandonedTable(telemetryData));
     return page(title + " - Thread Status", body.toString(), true);
+  }
+
+  private static final String[][] ABANDONED_COLUMNS = {
+      {"thread", "thread"}, {"test", "test"}, {"testfile", "test file"}, {"operation", "operation"},
+      {"started", "started"}, {"abandoned", "abandoned"}, {"running_for", "running for"},
+      {"finished", "finished"}, {"status", "status"}};
+
+  /**
+   * One row per thread the stall watchdog abandoned, from the
+   * {@code abandoned.<n>.<field>} telemetry; empty when there are none.
+   * Kept apart from the thread table, whose rows the replacement threads reuse.
+   */
+  static String abandonedTable(Map<String, String> data) {
+    Map<String, Map<String, String>> rows = new TreeMap<>(TelemetryWatcher::compareIds);
+    for (Map.Entry<String, String> e : data.entrySet()) {
+      String key = e.getKey();
+      if (!key.startsWith("abandoned.")) {
+        continue;
+      }
+      String rest = key.substring("abandoned.".length());
+      int dot = rest.indexOf('.');
+      if (dot > 0) {
+        rows.computeIfAbsent(rest.substring(0, dot), k -> new HashMap<>()).put(rest.substring(dot + 1), e.getValue());
+      }
+    }
+    if (rows.isEmpty()) {
+      return "";
+    }
+    StringBuilder sb = new StringBuilder("<h2>Abandoned threads</h2><table><tr><th>#</th>");
+    for (String[] c : ABANDONED_COLUMNS) {
+      sb.append("<th>").append(c[1]).append("</th>");
+    }
+    sb.append("</tr>");
+    for (Map.Entry<String, Map<String, String>> row : rows.entrySet()) {
+      boolean stuck = "still stuck".equals(row.getValue().get("status"));
+      sb.append("<tr").append(stuck ? " style=\"background:#fdd\"" : "").append("><td>")
+          .append(esc(row.getKey())).append("</td>");
+      for (String[] c : ABANDONED_COLUMNS) {
+        sb.append("<td>").append(esc(row.getValue().getOrDefault(c[0], ""))).append("</td>");
+      }
+      sb.append("</tr>");
+    }
+    return sb.append("</table><p>Threads stuck past <code>max-time</code> + <code>abandon-after</code>."
+        + " Each was logged as a failure and replaced; an abandoned thread holds its memory until"
+        + " its call returns (recovered).</p>").toString();
   }
 
   private String systemInfo() {

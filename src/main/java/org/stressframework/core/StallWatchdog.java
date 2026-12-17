@@ -38,6 +38,12 @@ import org.stressframework.util.TimeUtils;
  *       optional cap ({@link #setMaxAbandoned(int)}) limits how many can be.</li>
  * </ol>
  *
+ * <p>Each abandoned thread is also published as a row,
+ * {@code abandoned.<n>.<field>} (thread, test, testfile, operation, started,
+ * abandoned, running_for, finished, status), which the telemetry page lists under the
+ * thread table. Abandoned operations stay watched: running_for is updated
+ * every check until the call returns.
+ *
  * <p>Counts are published as {@code StressManager.stalled},
  * {@code StressManager.abandoned}, {@code StressManager.abandoned_now}
  * (abandoned threads still stuck) and {@code StressManager.recovered}.
@@ -198,6 +204,7 @@ public final class StallWatchdog {
     private final long startNanos = System.nanoTime();
     private int state = RUNNING;
     private long stalledAtNanos;
+    private long abandonedId;
     private boolean ended;
     private boolean capWarned;
 
@@ -238,8 +245,13 @@ public final class StallWatchdog {
       if (finalState == ABANDONED) {
         abandonedNow.decrementAndGet();
         recovered.incrementAndGet();
-        report("RECOVERED", "abandoned " + operation + " returned after "
-            + seconds(System.nanoTime() - startNanos) + "; the thread will end", false);
+        String after = seconds(System.nanoTime() - startNanos);
+        String finished = TimeUtils.isoTimestamp(System.currentTimeMillis());
+        publishRow("running_for", after);
+        publishRow("finished", finished);
+        publishRow("status", "recovered after " + after);
+        report("RECOVERED", "abandoned " + operation + " finished at " + finished + " after running "
+            + after + "; the thread will end", false);
         publishCounts();
       }
     }
@@ -250,6 +262,11 @@ public final class StallWatchdog {
       boolean capReached = false;
       synchronized (this) {
         if (ended) {
+          return;
+        }
+        if (state == ABANDONED) {
+          // still watched: keep the row's running time current until the call returns
+          publishRow("running_for", seconds(nowNanos - startNanos));
           return;
         }
         if (state == RUNNING && nowNanos - startNanos > TimeUnit.MILLISECONDS.toNanos(maxMillis)) {
@@ -269,6 +286,19 @@ public final class StallWatchdog {
         }
         if (abandonedNowFlag) {
           state = ABANDONED;
+          // counted and published under the lock so a recovery in end() always comes after
+          abandonedId = abandoned.incrementAndGet();
+          abandonedNow.incrementAndGet();
+          long nowMillis = System.currentTimeMillis();
+          TestData data = tester.getTestData();
+          publishRow("thread", tester.getThreadName());
+          publishRow("test", tester.getTestType());
+          publishRow("testfile", data == null ? "" : data.getDataFileName());
+          publishRow("operation", operation);
+          publishRow("started", TimeUtils.isoTimestamp(nowMillis - TimeUnit.NANOSECONDS.toMillis(nowNanos - startNanos)));
+          publishRow("abandoned", TimeUtils.isoTimestamp(nowMillis));
+          publishRow("running_for", seconds(nowNanos - startNanos));
+          publishRow("status", "still stuck");
           tester.markAbandoned();
           owner.interrupt();
         }
@@ -289,12 +319,14 @@ public final class StallWatchdog {
         }
         publishCounts();
       } else if (abandonedNowFlag) {
-        abandoned.incrementAndGet();
-        abandonedNow.incrementAndGet();
         report("ABANDONED", operation + " is still stuck after " + seconds(nowNanos - startNanos)
             + "; abandoning the thread and starting a replacement", true);
         publishCounts();
       }
+    }
+
+    private void publishRow(String field, String value) {
+      StressContext.sendTelemetry("abandoned." + abandonedId + "." + field, value);
     }
 
     private void report(String what, String detail, boolean withStack) {

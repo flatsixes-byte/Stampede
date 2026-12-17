@@ -249,6 +249,12 @@ memory until its call returns. Every one is logged and counted, and
 `max-abandoned` can cap how many may be stuck at once. At the cap, stalled
 threads keep their slots instead of being replaced.
 
+Abandoned threads stay watched until their call returns. The thread status
+page lists them in an **Abandoned threads** table below the thread table:
+thread, test, test file, operation, when it started and was abandoned, how
+long it has been running (updated every second), and, if it ever returns,
+when it finished.
+
 Counts are published as `StressManager.stalled`, `StressManager.abandoned`,
 `StressManager.abandoned_now` (still stuck) and `StressManager.recovered`,
 and are shown on the Stats page. Set `max-time` above the client's own
