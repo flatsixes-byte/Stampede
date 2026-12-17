@@ -10,7 +10,7 @@ project directory.
 | `stress-config-reference.xml` | **Start here.** Uses every setting, each with a comment and its default, and points to most of the other samples: database setup, sleep, load, CRUD, query and scheduled tests. `./run-sample.sh -s config/samples/stress-config-reference.xml` |
 | `stress-config.xml` | `SleepTester` load plus a scheduled test, no system needed. `./run-sample.sh` |
 | `db/db-stress-config.xml` | Database setup, then loaders, a CRUD mix and queries side by side, against the in-memory adapter. `./run-sample.sh -s config/samples/db/db-stress-config.xml` |
-| `mongodb/mongo-stress-config.xml` | MongoDB at the server in `mongodb/connectInfo.xml`. Setup: a fresh database and indexes, a generated load that writes generated queries, and a directory import. Then a CRUD mix, CRUD lifecycles, hand-written queries and generated queries side by side. `./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml` |
+| `mongodb/mongo-stress-config.xml` | MongoDB at the server in `mongodb/connectInfo.xml`. Setup: a fresh database and indexes, a generated load that writes generated queries, and a directory import. Then a CRUD mix, CRUD lifecycles, hand-written queries and generated queries side by side. `./run-mongo-local.sh` (see the [MongoDB guide](mongodb/README.md)) |
 | `mongodb/atlas-search-config.xml` | Atlas Search: import the sample orders, build a search index, then run search queries alongside generated queries. `./run-sample.sh -s config/samples/mongodb/atlas-search-config.xml -c config/samples/mongodb/connectInfo-atlas.xml` |
 
 ## Test files: one or more per tester type

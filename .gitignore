@@ -40,3 +40,7 @@ build/
 .idea/workspace.xml
 .idea/misc.xml
 .idea/vcs.xml
+
+### Run output and editor swap files ###
+stress-results.log
+*.swp
