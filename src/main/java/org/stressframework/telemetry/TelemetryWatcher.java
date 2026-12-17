@@ -70,6 +70,8 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
   private String title = "Stampede";
   private String localHostName = "localhost";
   private boolean initialized = false;
+  private final ReportPages reports = new ReportPages(this,
+      java.nio.file.Paths.get(org.stressframework.results.RunResults.defaultResultsDir()));
 
   /** Watches a telemetry server running in this JVM. */
   public TelemetryWatcher(TelemetryServer server) {
@@ -103,6 +105,20 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     this.title = title;
   }
 
+  String getTitle() {
+    return title;
+  }
+
+  /** Where the run folders listed on the Reports page are. */
+  public void setResultsDir(java.nio.file.Path dir) {
+    reports.setResultsDir(dir);
+  }
+
+  /** This run's folder, for the Reports page's "report so far". */
+  public void setCurrentRun(java.nio.file.Path run) {
+    reports.setCurrentRun(run);
+  }
+
   public synchronized void initialize() throws IOException {
     if (initialized) {
       return;
@@ -120,7 +136,13 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
       reader = new TelemetryReader(telemetryHost, telemetryPort);
       reader.setReconnectIntervalMillis(10_000L);
       reader.addTelemetryObserver(this);
-      reader.initialize();
+      try {
+        reader.initialize();
+      } catch (IOException e) {
+        // still serve the pages (the run reports need no run); the reader keeps trying
+        System.out.println("no telemetry server at " + telemetryHost + ":" + telemetryPort
+            + " yet; retrying every 10 s");
+      }
       reader.start();
     }
 
@@ -136,6 +158,7 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
         statsTable(telemetryData), true)));
     httpServer.createContext("/TelemetryItem", this::handleItem);
     httpServer.createContext("/telemetry.json", this::handleJson);
+    reports.register(httpServer);
     httpServer.start();
     initialized = true;
     System.out.println("TelemetryWatcher HTTP server running on port " + getHttpPort());
@@ -187,6 +210,8 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
         .append("<li><a href=\"/StressManager\">Stress manager state</a></li>")
         .append("<li><a href=\"/Telemetry\">All telemetry</a></li>")
         .append("<li><a href=\"/telemetry.json\">All telemetry (JSON)</a></li>")
+        .append("<li><a href=\"/Reports\">Run reports</a>: this run and earlier ones, their reports, and"
+            + " comparisons</li>")
         .append("</ul>");
     respondHtml(ex, page(title + " Telemetry Watcher", body.toString(), false));
   }
@@ -295,10 +320,10 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
         + " its call returns (recovered).</p>").toString();
   }
 
-  private String systemInfo() {
+  String systemInfo() {
     return "<p><strong>host:</strong> " + esc(localHostName)
         + " &nbsp; <strong>time:</strong> " + esc(LocalDateTime.now().format(TimeUtils.ISO_MILLIS))
-        + " &nbsp; <a href=\"/\">index</a></p>";
+        + " &nbsp; <a href=\"/\">index</a> &nbsp; <a href=\"/Reports\">run reports</a></p>";
   }
 
   private void handleItem(HttpExchange ex) throws IOException {
@@ -420,7 +445,7 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
 
   // ---------------------------------------------------------------- helpers
 
-  private String page(String heading, String body, boolean autoRefresh) {
+  String page(String heading, String body, boolean autoRefresh) {
     StringBuilder sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
     if (autoRefresh && refreshSeconds > 0) {
       sb.append("<meta http-equiv=\"refresh\" content=\"").append(refreshSeconds).append("\">");
@@ -433,11 +458,11 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     return sb.toString();
   }
 
-  private static void respondHtml(HttpExchange ex, String html) throws IOException {
+  static void respondHtml(HttpExchange ex, String html) throws IOException {
     respond(ex, 200, "text/html; charset=utf-8", html);
   }
 
-  private static void respond(HttpExchange ex, int status, String contentType, String body) throws IOException {
+  static void respond(HttpExchange ex, int status, String contentType, String body) throws IOException {
     byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
     ex.getResponseHeaders().set("Content-Type", contentType);
     ex.sendResponseHeaders(status, bytes.length);
@@ -520,13 +545,16 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     return result;
   }
 
-  /** Stand-alone watcher. usage: TelemetryWatcher [telemetryHost] [telemetryPort] [httpPort] */
+  /** Stand-alone watcher. usage: TelemetryWatcher [telemetryHost] [telemetryPort] [httpPort] [resultsDir] */
   public static void main(String[] args) throws Exception {
     String host = args.length > 0 ? args[0] : "localhost";
     int port = args.length > 1 ? Integer.parseInt(args[1]) : TelemetryServer.DEFAULT_PORT;
     TelemetryWatcher watcher = new TelemetryWatcher(host, port);
     if (args.length > 2) {
       watcher.setHttpPort(Integer.parseInt(args[2]));
+    }
+    if (args.length > 3) {
+      watcher.setResultsDir(java.nio.file.Paths.get(args[3]));
     }
     watcher.initialize();
     Thread.currentThread().join();

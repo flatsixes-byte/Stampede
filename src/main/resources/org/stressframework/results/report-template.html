@@ -237,7 +237,8 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
     return (h > 0 ? h + ":" : "") + mm + ":" + ss;
   }
   function parseTime(s) { var d = s ? new Date(s) : null; return d && !isNaN(d) ? d : null; }
-  var started = parseTime(RUN.started), ended = parseTime(RUN.ended);
+  // a run still going is measured to when this report was built, so its last window is not cut short
+  var started = parseTime(RUN.started), ended = parseTime(RUN.ended) || parseTime(DATA.generated);
   var duration = started && ended ? (ended - started) / 1000 : NW * W;
   function windowLen(i) {
     if (i < NW - 1) return W;
