@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.stressframework.results.ResponseTimeStats;
+import org.stressframework.results.RunResults;
 
 /**
  * Owns a tester's connection to the database, whatever the database:
@@ -92,7 +93,11 @@ public class DatabaseConnection implements AutoCloseable {
       ok = true;
       return adapter;
     } finally {
-      ResponseTimeStats.global().recordNanos(statsName + ".connect", System.nanoTime() - start, -1L, ok);
+      long nanos = System.nanoTime() - start;
+      ResponseTimeStats.global().recordNanos(statsName + ".connect", nanos, -1L, ok);
+      String thread = Thread.currentThread().getName();
+      RunResults.logOperation(thread.startsWith("stress-") ? thread.substring("stress-".length()) : thread,
+          null, statsName + ".connect", ok, nanos, null);
     }
   }
 

@@ -11,7 +11,6 @@
   <max-users>10</max-users>
   <total-users>100000</total-users>   <!-- effectively unlimited: max-minutes ends the run -->
   <max-minutes>15</max-minutes>
-  <results-logfile>${STRESS_HOME}/target/mongo-soak-results.log</results-logfile>
   <telemetry-port>26667</telemetry-port>
   <cmd-port>26666</cmd-port>
   <watcher-port>26669</watcher-port>

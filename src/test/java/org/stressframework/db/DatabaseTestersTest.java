@@ -181,6 +181,7 @@ class DatabaseTestersTest {
   @Test
   void failedSetupStopsTheStressRun() throws Exception {
     StressConfig config = new StressConfig();
+    config.setResultsDir(dir.resolve("results").toString());
     config.setMaxUsers(2);
     config.setTotalUsers(2);
     config.setPollIntervalMillis(50);
@@ -200,6 +201,7 @@ class DatabaseTestersTest {
     String setup = testFile("setup.xml", "SetupTester", "<commands><command>create</command></commands>");
     String crud = testFile("crud.xml", "CRUDTester", "<iterations>25</iterations>" + RECORD);
     StressConfig config = new StressConfig();
+    config.setResultsDir(dir.resolve("results").toString());
     config.setMinUsers(0);
     config.setMaxUsers(4);
     config.setTotalUsers(4);

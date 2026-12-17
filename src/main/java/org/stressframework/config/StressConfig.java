@@ -51,6 +51,8 @@ import org.stressframework.util.XmlUtils;
  *                                       (default 60, 0 = off); a test's &lt;maxtime&gt; overrides it --&gt;
  *   &lt;abandon-after&gt;30&lt;/abandon-after&gt; &lt;!-- secs a stalled thread gets before it is replaced --&gt;
  *   &lt;max-abandoned&gt;10&lt;/max-abandoned&gt; &lt;!-- optional cap on stuck abandoned threads --&gt;
+ *   &lt;results-dir&gt;${STRESS_HOME}/results&lt;/results-dir&gt;  &lt;!-- a folder per run is made here --&gt;
+ *   &lt;operations-log&gt;true&lt;/operations-log&gt;  &lt;!-- every operation to operations.csv.gz --&gt;
  *   &lt;stress-tests&gt;
  *     &lt;test-location&gt;tests/load.xml&lt;/test-location&gt;
  *   &lt;/stress-tests&gt;
@@ -84,13 +86,17 @@ public class StressConfig {
   private long maxTimeMillis = StallWatchdog.DEFAULT_MAX_MILLIS;
   private long abandonAfterMillis = 30_000L;
   private int maxAbandoned = 0;
+  private String sourceFile;
+  private String resultsDir;
+  private boolean operationsLog = true;
 
   public StressConfig() {
   }
 
   public static StressConfig load(String fileName) throws IOException {
     StressConfig config = new StressConfig();
-    Document doc = XmlUtils.parse(PathExpander.expand(fileName));
+    config.sourceFile = PathExpander.expand(fileName);
+    Document doc = XmlUtils.parse(config.sourceFile);
     for (Element e : XmlUtils.childElements(doc.getDocumentElement())) {
       config.apply(e);
     }
@@ -120,6 +126,8 @@ public class StressConfig {
       case "max-time": maxTimeMillis = secondsToMillis(text, maxTimeMillis); break;
       case "abandon-after": abandonAfterMillis = secondsToMillis(text, abandonAfterMillis); break;
       case "max-abandoned": maxAbandoned = XmlUtils.parseInt(text, 0); break;
+      case "results-dir": resultsDir = XmlUtils.isBlank(text) ? null : PathExpander.expand(text); break;
+      case "operations-log": operationsLog = XmlUtils.parseBoolean(text, true); break;
       default:
         System.out.println("StressConfig: ignoring unknown element <" + e.getTagName() + ">");
     }
@@ -189,6 +197,17 @@ public class StressConfig {
   /** How long a stalled thread gets to return before it is abandoned, in ms. */
   public long getAbandonAfterMillis() { return abandonAfterMillis; }
   public void setAbandonAfterMillis(long v) { abandonAfterMillis = v; }
+
+  /** The file this config was loaded from, or null. */
+  public String getSourceFile() { return sourceFile; }
+
+  /** Where run folders are created; null means $STRESS_HOME/results (or ./results). */
+  public String getResultsDir() { return resultsDir; }
+  public void setResultsDir(String v) { resultsDir = v; }
+
+  /** Whether every operation is written to the run's operations.csv.gz (default true). */
+  public boolean isOperationsLog() { return operationsLog; }
+  public void setOperationsLog(boolean v) { operationsLog = v; }
 
   /** Most abandoned threads allowed to be stuck at once; 0 means no limit. */
   public int getMaxAbandoned() { return maxAbandoned; }

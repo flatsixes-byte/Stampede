@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.stressframework.results.RunResults;
 import org.stressframework.util.TimeUtils;
 
 /**
@@ -353,6 +354,8 @@ public final class StallWatchdog {
           + (withStack ? stackTrace(owner) : "");
       System.out.println(TimeUtils.logTimestamp() + " " + msg);
       tester.logMessage(msg);
+      RunResults.logEvent(what, tester.getThreadName(), tester.getTestFileName(), operation,
+          System.nanoTime() - startNanos, detail);
     }
   }
 }

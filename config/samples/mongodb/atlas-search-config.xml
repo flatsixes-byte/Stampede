@@ -9,7 +9,6 @@
   <max-users>6</max-users>
   <total-users>10</total-users>
   <max-minutes>15</max-minutes>
-  <results-logfile>${STRESS_HOME}/target/atlas-search-results.log</results-logfile>
   <telemetry-port>26667</telemetry-port>
   <cmd-port>26666</cmd-port>
   <watcher-port>26669</watcher-port>

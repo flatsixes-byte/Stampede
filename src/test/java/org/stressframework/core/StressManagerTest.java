@@ -63,7 +63,24 @@ class StressManagerTest {
     config.setTelemetryPort(0);
     config.setCmdPort(0);
     config.setWatcherPort(0);
+    config.setResultsDir(dir.resolve("results").toString());
     return config;
+  }
+
+  /** The one run folder made under the test's results dir. */
+  private Path runFolder() throws Exception {
+    try (java.util.stream.Stream<Path> s = Files.list(dir.resolve("results"))) {
+      List<Path> runs = s.collect(java.util.stream.Collectors.toList());
+      assertEquals(1, runs.size(), runs.toString());
+      return runs.get(0);
+    }
+  }
+
+  private static List<String> gunzipLines(Path file) throws Exception {
+    try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+        new java.util.zip.GZIPInputStream(Files.newInputStream(file)), java.nio.charset.StandardCharsets.UTF_8))) {
+      return r.lines().collect(java.util.stream.Collectors.toList());
+    }
   }
 
   @Test
@@ -87,6 +104,72 @@ class StressManagerTest {
     assertEquals(20, log.stream().filter(l -> l.contains(" - PASS - ")).count()
         - log.stream().filter(l -> l.contains("MESSAGE:")).count());
     assertNull(StressManager.getStressManager());
+  }
+
+  @Test
+  void everyRunGetsAResultsFolderForAnalysis() throws Exception {
+    StressConfig config = baseConfig();
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setWatcherPort(StressConfig.DISABLED);
+    config.setTotalUsers(2);
+    config.getTestLocations().add(TestFiles.write(dir, "quiet.xml",
+        "<stresstest><testtype>SleepTester</testtype><iterations>5</iterations><toscreen>false</toscreen>"
+            + "<logoption>failures</logoption><logfilename>auto</logfilename>"
+            + "<parameters><param name='min-latency-ms'>1</param><param name='max-latency-ms'>2</param></parameters>"
+            + "</stresstest>"));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests());
+
+    Path run = runFolder();
+    assertTrue(run.getFileName().toString().matches("\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}_stress-run"),
+        run.toString());
+
+    List<String> ops = gunzipLines(run.resolve("operations.csv.gz"));
+    assertEquals("time,thread,test,operation,result,service_ms,response_ms,info", ops.get(0));
+    List<String> rows = ops.subList(1, ops.size());
+    assertEquals(10, rows.size(), "every operation, although logoption is failures: " + rows);
+    assertTrue(rows.stream().allMatch(r -> r.matches("[-0-9T:.]+,[01],quiet\\.xml,SleepTester,PASS,\\d+\\.\\d{3},,")),
+        rows.toString());
+
+    String summary = Files.readString(run.resolve("summary.json"));
+    assertTrue(summary.contains("\"operation\":\"SleepTester\"") && summary.contains("\"count\":10"), summary);
+    assertTrue(summary.contains("\"ended\"") && summary.contains("\"stalls\""), summary);
+    assertTrue(Files.readAllLines(run.resolve("summary.csv")).get(1).startsWith("SleepTester,false,10,0,0,"));
+
+    List<String> telemetry = Files.readAllLines(run.resolve("telemetry.jsonl"));
+    assertFalse(telemetry.isEmpty());
+    assertTrue(telemetry.get(telemetry.size() - 1).contains("\"stats.SleepTester.count\":\"10\""),
+        telemetry.toString());
+
+    assertEquals("time,event,thread,test,operation,running_ms,detail",
+        Files.readAllLines(run.resolve("events.csv")).get(0));
+    List<String> log = Files.readAllLines(run.resolve("results.log"));
+    assertTrue(log.get(0).contains("RUN START stress-run"), log.get(0));
+    assertTrue(log.get(log.size() - 1).contains("RUN END stress-run"), log.toString());
+    assertTrue(Files.readString(run.resolve("console.log")).contains("results for this run"));
+  }
+
+  @Test
+  void aFixedResultsLogIsSavedAsideNotAppendedTo() throws Exception {
+    Path fixed = dir.resolve("fixed.log");
+    Files.writeString(fixed, "an earlier run\n");
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setTotalUsers(1);
+    config.setResultsLogfile(fixed.toString());
+    config.getTestLocations().add(sleepTest("a.xml", 2));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests());
+
+    assertFalse(Files.readString(fixed).contains("an earlier run"), "the new run starts a fresh file");
+    try (java.util.stream.Stream<Path> s = Files.list(dir)) {
+      assertTrue(s.anyMatch(p -> p.getFileName().toString().matches("fixed-\\d{4}-.*\\.log")), "old one saved");
+    }
   }
 
   @Test

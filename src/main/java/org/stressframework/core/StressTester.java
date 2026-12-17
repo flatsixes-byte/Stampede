@@ -19,6 +19,7 @@ import org.stressframework.results.ResponseTimeStats;
 import org.stressframework.results.ResultsLogEntry;
 import org.stressframework.results.ResultsLogger;
 import org.stressframework.results.ResultsLoggers;
+import org.stressframework.results.RunResults;
 import org.stressframework.util.RandomUtils;
 import org.stressframework.util.TimeUtils;
 import org.stressframework.validation.ValidationManager;
@@ -194,6 +195,12 @@ public abstract class StressTester implements LoadableStressTester {
 
   // -------------------------------------------------------------- results
 
+  /** The test file's name without its folder, e.g. {@code crud-mix.xml}; empty if unknown. */
+  public String getTestFileName() {
+    String f = testData == null ? null : testData.getDataFileName();
+    return f == null || f.isEmpty() ? "" : new java.io.File(f).getName();
+  }
+
   /** The results log configured by {@code <logfilename>}, or null. */
   protected ResultsLogger getResultsLogger() {
     return testData == null ? null : ResultsLoggers.get(testData.getLogFileName());
@@ -206,6 +213,7 @@ public abstract class StressTester implements LoadableStressTester {
    */
   protected void recordResult(String operation, ResultsLogEntry entry) {
     ResponseTimeStats.global().record(operation, entry);
+    RunResults.logOperation(threadName, getTestFileName(), operation, entry);
     String option = testData == null ? "" : testData.getLogOption();
     if ("none".equalsIgnoreCase(option)) {
       return;

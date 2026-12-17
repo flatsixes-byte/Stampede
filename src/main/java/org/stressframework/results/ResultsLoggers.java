@@ -67,6 +67,42 @@ public final class ResultsLoggers {
     });
   }
 
+  /**
+   * Moves an existing log file aside, renamed with its last-modified time
+   * ({@code mongo-results-2026-12-17_12-23-05.log}), so a new run starts a
+   * fresh file instead of appending to an old run's.
+   *
+   * @return the file it was saved as, or null if there was none
+   */
+  public static File saveExisting(String fileName) {
+    if (XmlUtils.isBlank(fileName)) {
+      return null;
+    }
+    File file = new File(PathExpander.expand(fileName.trim())).getAbsoluteFile();
+    if (!file.isFile() || file.length() == 0) {
+      return null;
+    }
+    ResultsLogger open = LOGGERS.remove(file.getAbsolutePath());
+    if (open != null) {
+      open.close();
+    }
+    String stamp = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(file.lastModified()),
+        java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
+    String name = file.getName();
+    int dot = name.lastIndexOf('.');
+    String saved = (dot > 0 ? name.substring(0, dot) : name) + "-" + stamp + (dot > 0 ? name.substring(dot) : "");
+    File target = new File(file.getParentFile(), saved);
+    for (int i = 2; target.exists(); i++) {
+      target = new File(file.getParentFile(), saved.replace(stamp, stamp + "-" + i));
+    }
+    if (!file.renameTo(target)) {
+      System.err.println("could not save the previous results log " + file + "; appending to it");
+      return null;
+    }
+    System.out.println("previous results log saved as " + target);
+    return target;
+  }
+
   /** Writes a message to every open results log. */
   public static void logMessageToAll(String msg) {
     for (ResultsLogger logger : LOGGERS.values()) {
