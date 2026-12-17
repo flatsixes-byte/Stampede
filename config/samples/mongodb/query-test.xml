@@ -1,0 +1,44 @@
+<!--
+  Hand-written MongoDB queries: filters, a sorted find, an aggregation, a
+  count and a distinct, with plans explained once at start-up.
+  A string that is exactly :name is replaced by the typed parameter "name".
+-->
+<stresstest>
+  <testtype perf="true">MongoQueryTester</testtype>
+  <target>orders</target>
+  <iterations>1000</iterations>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>mongo-query</operation-name>
+  <parameters>
+    <param name="field-config">${STRESS_HOME}/config/samples/db/fields.xml</param>
+    <param name="explain">true</param>          <!-- log each plan: IXSCAN / COLLSCAN, keys and docs examined -->
+    <param name="max-time-ms">2000</param>      <!-- default for every query -->
+  </parameters>
+  <queries>
+    <query name="by-status" weight="5" require-index="true">
+      <text>{"status": ":status"}</text>
+      <param name="status" type="string">${__STATUS__}</param>
+    </query>
+    <query name="city-large-orders" weight="3" require-index="true">
+      <text>{"address.city": ":city", "qty": {"$gte": ":min"}}</text>
+      <param name="city" type="string">${__CITY__}</param>
+      <param name="min"  type="int">90</param>
+    </query>
+    <query name="newest-by-status" weight="2" min-results="0" max-results="20" batch-size="20">
+      <text>{"filter": {"status": ":status"}, "sort": {"ordered": -1}, "limit": 20,
+             "projection": {"customer": 1, "ordered": 1}}</text>
+      <param name="status" type="string">${__STATUS__}</param>
+    </query>
+    <query name="orders-per-city" weight="1" min-results="0" allow-disk-use="true">
+      <text>[{"$group": {"_id": "$address.city", "orders": {"$sum": 1}, "items": {"$sum": "$qty"}}},
+             {"$sort": {"orders": -1}}]</text>
+    </query>
+    <query name="count-shipped" weight="1" type="count" min-results="0">
+      <text>{"status": "SHIPPED"}</text>
+    </query>
+    <query name="cities" weight="1" type="distinct" field="address.city" min-results="0">
+      <text>{}</text>
+    </query>
+  </queries>
+</stresstest>

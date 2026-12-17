@@ -1,0 +1,22 @@
+<!--
+  Loads every data file in a directory - .json (document, array or one per
+  line), .jsonl, .ndjson, .bson (mongodump), optionally .gz - shared across
+  all loader threads, then generates queries from what was loaded.
+-->
+<stresstest>
+  <testtype perf="true">MongoLoadTester</testtype>
+  <target>orders_import</target>
+  <batchsize>250</batchsize>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>mongo-import</operation-name>
+  <parameters>
+    <param name="load-directory">${STRESS_HOME}/config/samples/mongodb/data</param>
+    <!-- <param name="file-pattern">orders-*.json*</param>  <param name="recursive">true</param> -->
+    <!-- <param name="max-batches">100</param>  stop early -->
+  </parameters>
+  <query-generation>
+    <count>20</count>
+    <output>${STRESS_HOME}/target/mongo-import-queries.xml</output>
+  </query-generation>
+</stresstest>

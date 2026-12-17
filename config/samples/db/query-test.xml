@@ -4,7 +4,7 @@
 -->
 <stresstest>
   <testtype perf="true">QueryTester</testtype>
-  <adapter>memory</adapter>               <!-- e.g. mongodb once that adapter exists -->
+  <adapter>memory</adapter>               <!-- or mongodb: see config/samples/mongodb/ -->
   <connection>
     <database>shop</database>
     <!-- <uri>mongodb://localhost:27017</uri> <username>...</username> <password>${DB_PASSWORD}</password> -->

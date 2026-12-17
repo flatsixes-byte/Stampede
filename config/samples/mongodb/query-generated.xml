@@ -1,0 +1,13 @@
+<!-- Runs the queries load-test.xml generated (and checked) from the data it loaded. -->
+<stresstest>
+  <testtype perf="true">MongoQueryTester</testtype>
+  <target>orders</target>
+  <iterations>1000</iterations>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>mongo-genq</operation-name>
+  <parameters>
+    <param name="query-file-wait">60</param>    <!-- seconds to wait for the file if the loader is still running -->
+  </parameters>
+  <queries file="${STRESS_HOME}/target/mongo-generated-queries.xml"/>
+</stresstest>

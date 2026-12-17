@@ -12,9 +12,14 @@
  */
 package org.stressframework.db;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+
+import org.stressframework.db.querygen.QueryGeneration;
+import org.stressframework.db.querygen.QueryGenerationConfig;
+import org.stressframework.db.querygen.QuerySampler;
 
 /**
  * Bulk-loads generated records. Each iteration inserts one batch with
@@ -30,8 +35,18 @@ import java.util.Map;
  *   &lt;iterations&gt;1000&lt;/iterations&gt;   &lt;!-- batches --&gt;
  *   &lt;batchsize&gt;500&lt;/batchsize&gt;      &lt;!-- records per batch, default 100 --&gt;
  *   &lt;record&gt;...&lt;/record&gt;
+ *   &lt;query-generation&gt;              &lt;!-- optional --&gt;
+ *     &lt;output&gt;generated-queries.xml&lt;/output&gt;
+ *   &lt;/query-generation&gt;
  * &lt;/stresstest&gt;
  * </pre>
+ *
+ * <p>With {@code <query-generation>} (see {@link QueryGenerationConfig}),
+ * the loaders keep a random sample of what they load, shared by all their
+ * threads. When the last loader thread finishes, it generates simple and
+ * complex queries from the sample, runs each once, keeps those that return
+ * data, logs them and writes them to {@code <output>} as a
+ * {@code <queries>} file for {@code QueryTester}.
  */
 public class LoadTester extends DatabaseTester {
 
@@ -41,6 +56,8 @@ public class LoadTester extends DatabaseTester {
   private int batchSize;
   private long recordsLoaded;
   private long startNanos;
+  private QueryGenerationConfig queryConfig;
+  private QuerySampler sampler;
 
   @Override
   public String getTestType() {
@@ -48,28 +65,71 @@ public class LoadTester extends DatabaseTester {
   }
 
   @Override
-  protected void setUp() {
-    requireKeyedRecord();
+  protected void setUp() throws Exception {
+    if (needsRecord()) {
+      requireKeyedRecord();
+    }
     batchSize = testData.getElementText("batchsize") != null
         ? testData.getBatchSize()
         : testData.getIntParameter("batch-size", DEFAULT_BATCH_SIZE);
     batchSize = Math.max(1, batchSize);
+    queryConfig = QueryGenerationConfig.fromTestData(testData);
+    if (queryConfig != null) {
+      String key = queryConfig.getOutput() != null ? queryConfig.getOutput() : getOperationName() + "|" + target;
+      sampler = QuerySampler.shared(key, queryConfig.getSampleSize());
+      sampler.join();
+    }
     startNanos = System.nanoTime();
   }
 
-  @Override
-  protected boolean runDatabaseIteration(long iteration) throws Exception {
+  /** Whether a {@code <record>} is required; testers that load from elsewhere return false. */
+  protected boolean needsRecord() {
+    return true;
+  }
+
+  /** The batch size ({@code <batchsize>} or {@code batch-size}). */
+  protected int getBatchSize() {
+    return batchSize;
+  }
+
+  /** The next batch of records; an empty batch ends the run. The default generates them. */
+  protected List<Map<String, Object>> nextBatch(long iteration) throws Exception {
     List<Map<String, Object>> batch = new ArrayList<>(batchSize);
     for (int i = 0; i < batchSize; i++) {
       batch.add(generator.generate(iteration * batchSize + i));
     }
+    return batch;
+  }
+
+  @Override
+  protected boolean runDatabaseIteration(long iteration) throws Exception {
+    List<Map<String, Object>> batch = nextBatch(iteration);
+    if (batch.isEmpty()) {
+      endOfWork();
+      return true;
+    }
+    if (sampler != null) {
+      for (Map<String, Object> r : batch) {
+        sampler.offer(r);
+      }
+    }
     return timed("insert-batch", () -> {
-      int inserted = adapter().insertBatch(target, batch);
+      int inserted = insertBatch(batch);
       recordsLoaded += inserted;
       DatabaseStats.addRecordsWritten(inserted);
       sendThreadTelemetry("records", Long.toString(recordsLoaded));
       return inserted == batch.size();
     });
+  }
+
+  /** Inserts one batch and returns how many records were inserted; database-specific testers override this. */
+  protected int insertBatch(List<Map<String, Object>> batch) throws Exception {
+    return adapter().insertBatch(target, batch);
+  }
+
+  /** Seconds since the load started. */
+  protected double elapsedSeconds() {
+    return (System.nanoTime() - startNanos) / 1e9;
   }
 
   public long getRecordsLoaded() {
@@ -78,10 +138,41 @@ public class LoadTester extends DatabaseTester {
 
   @Override
   protected void tearDown() {
-    double seconds = (System.nanoTime() - startNanos) / 1e9;
+    double seconds = elapsedSeconds();
     String msg = String.format("thread %s loaded %d records in %.1fs (%.0f records/sec)",
         threadName, recordsLoaded, seconds, seconds > 0 ? recordsLoaded / seconds : 0.0);
     message(msg);
     logMessage(msg);
+    if (sampler != null && sampler.leave()) {
+      generateQueries();
+    }
+  }
+
+  /** Generates, checks, logs and writes queries from the shared sample. */
+  private void generateQueries() {
+    List<Map<String, Object>> samples = sampler.snapshot();
+    if (samples.isEmpty()) {
+      message("no records were loaded, so no queries were generated");
+      return;
+    }
+    try {
+      connection.beforeIteration();
+      try {
+        QueryGeneration.forAdapter(queryConfig, adapter(), target).generateLogAndSave(samples, sampler.getSeen(),
+            adapter(), target, getOperationName() + " (" + target + ")", this::logBoth);
+      } finally {
+        connection.afterIteration();
+      }
+    } catch (IOException | RuntimeException e) {
+      message("query generation failed: " + e);
+      logMessage("query generation failed: " + e);
+    } catch (Exception e) {
+      message("query generation failed, cannot connect: " + e);
+    }
+  }
+
+  private void logBoth(String line) {
+    message(line);
+    logMessage(line);
   }
 }

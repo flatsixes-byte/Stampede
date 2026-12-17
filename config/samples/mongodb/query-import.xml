@@ -1,0 +1,21 @@
+<!--
+  Generates its own queries at start-up: samples documents already in the
+  collection ($sample), builds simple and complex queries from them, checks
+  each returns data and runs the ones that do.
+-->
+<stresstest>
+  <testtype perf="true">MongoQueryTester</testtype>
+  <target>orders_import</target>
+  <iterations>1000</iterations>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>mongo-importq</operation-name>
+  <parameters>
+    <param name="explain">true</param>
+  </parameters>
+  <query-generation>
+    <kinds>complex</kinds>
+    <count>15</count>
+    <sample-size>300</sample-size>
+  </query-generation>
+</stresstest>

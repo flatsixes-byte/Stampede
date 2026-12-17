@@ -1,0 +1,33 @@
+<!--
+  MongoDB stress run. Setup: a fresh database and indexes, a generated load
+  (which writes generated queries) and a directory import. Then CRUD
+  lifecycles, a CRUD mix, hand-written queries and generated queries side
+  by side.   ./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml
+  Where MongoDB is: connectInfo.xml in this directory.
+-->
+<stress-config>
+  <connect-location>${STRESS_HOME}/config/samples/mongodb/connectInfo.xml</connect-location>
+  <min-users>3</min-users>
+  <max-users>8</max-users>
+  <total-users>16</total-users>
+  <max-minutes>10</max-minutes>
+  <results-logfile>${STRESS_HOME}/target/mongo-results.log</results-logfile>
+  <telemetry-port>26667</telemetry-port>
+  <cmd-port>26666</cmd-port>
+  <watcher-port>26669</watcher-port>
+  <poll-interval>2</poll-interval>
+  <stats-interval>10</stats-interval>
+
+  <setup-locations>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/setup.xml</setup-location>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/load-test.xml</setup-location>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/load-directory.xml</setup-location>
+  </setup-locations>
+  <stress-tests>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/crud-mix.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/crud-lifecycle.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/query-test.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/query-generated.xml</test-location>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/query-import.xml</test-location>
+  </stress-tests>
+</stress-config>

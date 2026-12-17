@@ -1,0 +1,36 @@
+<!--
+  Loads generated orders, then generates simple and complex queries from a
+  sample of what it loaded, checks each one returns data, and writes them
+  for query-generated.xml.
+-->
+<stresstest>
+  <testtype perf="true">MongoLoadTester</testtype>
+  <target>orders</target>
+  <iterations>20</iterations>
+  <batchsize>500</batchsize>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>mongo-load</operation-name>
+  <parameters>
+    <param name="field-config">${STRESS_HOME}/config/samples/db/fields.xml</param>
+    <param name="insert-mode">many</param>          <!-- many (insertMany) | one (insertOne each) -->
+    <param name="ordered">false</param>             <!-- keep going past rejected documents -->
+    <param name="measure-bytes">true</param>        <!-- report MB/sec -->
+    <!-- <param name="write-concern">majority</param> -->
+  </parameters>
+  <record>
+    <field name="_id"          type="long"      key="true">${SEQ}</field>
+    <field name="customer"     type="string">${__NAME__}</field>
+    <field name="email"        type="string">${__EMAIL__}</field>
+    <field name="qty"          type="int"       update="true">${__QUANTITY__}</field>
+    <field name="status"       type="string"    update="true">${__STATUS__}</field>
+    <field name="address.city" type="string">${__CITY__}</field>
+    <field name="ordered"      type="timestamp">${__ORDER_DATE__}</field>
+  </record>
+  <query-generation>
+    <kinds>all</kinds>                    <!-- simple | complex | all | key eq range prefix and and-range or in top group -->
+    <count>25</count>
+    <sample-size>1000</sample-size>
+    <output>${STRESS_HOME}/target/mongo-generated-queries.xml</output>
+  </query-generation>
+</stresstest>

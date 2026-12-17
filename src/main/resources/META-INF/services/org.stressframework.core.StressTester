@@ -7,3 +7,6 @@ org.stressframework.db.LoadTester
 org.stressframework.db.CRUDTester
 org.stressframework.db.QueryTester
 org.stressframework.db.SetupTester
+org.stressframework.db.mongodb.MongoLoadTester
+org.stressframework.db.mongodb.MongoCRUDTester
+org.stressframework.db.mongodb.MongoQueryTester

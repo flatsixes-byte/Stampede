@@ -1,0 +1,14 @@
+<!-- Runs once before the load (stress config: setup-locations): a fresh database and indexes. -->
+<stresstest>
+  <testtype>SetupTester</testtype>
+  <adapter>mongodb</adapter>
+  <target>orders</target>
+  <commands>
+    <command>ping</command>
+    <command>drop-database</command>
+    <command>create</command>
+    <command>index {"status": 1, "ordered": -1}</command>
+    <command>index {"address.city": 1, "qty": 1}</command>
+    <command>index {"email": 1}</command>
+  </commands>
+</stresstest>

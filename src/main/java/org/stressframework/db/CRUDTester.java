@@ -19,6 +19,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
+import org.stressframework.db.querygen.GeneratedQuery;
+import org.stressframework.db.querygen.QueryGeneration;
+import org.stressframework.db.querygen.QueryGenerationConfig;
+import org.stressframework.db.querygen.QuerySampler;
+import org.stressframework.db.querygen.RenderedQuery;
+
 /**
  * Create / read / update / delete testing, in one of two modes
  * ({@code mode} parameter).
@@ -40,6 +46,15 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>{@code verify} (default true) compares what is read with what was
  * written; set it to false to measure raw speed only.
+ *
+ * <p><b>Generated queries</b> (optional, {@code <query-generation>}, see
+ * {@link QueryGenerationConfig}): a query is built from a record this
+ * thread knows is in the database, using that record's values, and must
+ * find at least that record (exactly one for a {@code key} query). This
+ * checks that indexes and queries see writes under load. In lifecycle mode
+ * it is an extra step after the updated record is read back; in mix mode it
+ * is an operation with weight {@code <weight>} (default 10). Statistics
+ * are per kind: {@code <operation>.query-eq}, {@code .query-range}, ...
  */
 public class CRUDTester extends DatabaseTester {
 
@@ -47,7 +62,7 @@ public class CRUDTester extends DatabaseTester {
 
   enum Mode { LIFECYCLE, MIX }
 
-  enum Op { READ, UPDATE, INSERT, DELETE }
+  enum Op { READ, UPDATE, INSERT, DELETE, QUERY }
 
   private Mode mode;
   private boolean verify;
@@ -61,6 +76,11 @@ public class CRUDTester extends DatabaseTester {
   private int maxRecords;
   private boolean cleanup;
 
+  // generated queries (optional)
+  private QueryGenerationConfig queryConfig;
+  private QueryGeneration queryGeneration;
+  private final QuerySampler recent = new QuerySampler(50);
+
   @Override
   public String getTestType() {
     return TEST_TYPE;
@@ -70,6 +90,7 @@ public class CRUDTester extends DatabaseTester {
   protected void setUp() throws Exception {
     requireKeyedRecord();
     verify = testData.getBooleanParameter("verify", true);
+    queryConfig = QueryGenerationConfig.fromTestData(testData);
     String m = testData.getParameter("mode", "lifecycle").trim().toLowerCase(Locale.ROOT);
     if (m.equals("lifecycle")) {
       mode = Mode.LIFECYCLE;
@@ -83,7 +104,8 @@ public class CRUDTester extends DatabaseTester {
         testData.getIntParameter("read-weight", 70),
         testData.getIntParameter("update-weight", 20),
         testData.getIntParameter("insert-weight", 10),
-        testData.getIntParameter("delete-weight", 0)};
+        testData.getIntParameter("delete-weight", 0),
+        queryConfig == null ? 0 : queryConfig.getWeight()};
     for (int w : weights) {
       if (w < 0) {
         throw new IllegalArgumentException("weights must not be negative");
@@ -101,7 +123,7 @@ public class CRUDTester extends DatabaseTester {
     try {
       for (int i = 0; i < initial && alive; i++) {
         Map<String, Object> record = generator.generate(i);
-        adapter().insert(target, record);
+        insertRecord(record);
         track(keyOf(record), record);
       }
     } finally {
@@ -121,31 +143,34 @@ public class CRUDTester extends DatabaseTester {
     Object key = keyOf(record);
 
     if (!timed("create", () -> {
-      adapter().insert(target, record);
+      insertRecord(record);
       return true;
     })) {
       return false;
     }
-    if (!timed("read", () -> check(record, adapter().read(target, key), "read after create of " + key))) {
+    if (!timed("read", () -> check(record, readRecord(key), "read after create of " + key))) {
       return false;
     }
 
     Map<String, Object> changes = generator.generateChanges(iteration);
     Map<String, Object> updated = Records.deepCopy(record);
     Records.applyChanges(updated, changes);
-    if (!timed("update", () -> found(adapter().update(target, key, changes), "update", key))) {
+    if (!timed("update", () -> found(updateRecord(key, changes, record), "update", key))) {
       return false;
     }
-    if (!timed("read-updated", () -> check(updated, adapter().read(target, key), "read after update of " + key))) {
+    if (!timed("read-updated", () -> check(updated, readRecord(key), "read after update of " + key))) {
+      return false;
+    }
+    if (queryConfig != null && !generatedQuery(updated)) {
       return false;
     }
 
-    if (!timed("delete", () -> found(adapter().delete(target, key), "delete", key))) {
+    if (!timed("delete", () -> found(deleteRecord(key), "delete", key))) {
       return false;
     }
     if (verify) {
       return timed("verify-deleted", () -> {
-        boolean gone = adapter().read(target, key) == null;
+        boolean gone = readRecord(key) == null;
         if (!gone) {
           verificationFailed("record " + key + " still present after delete");
         }
@@ -153,6 +178,70 @@ public class CRUDTester extends DatabaseTester {
       });
     }
     return true;
+  }
+
+  // ------------------------------------------------- operations (overridable)
+
+  /** Inserts a new record; database-specific testers override this and the other operations. */
+  protected void insertRecord(Map<String, Object> record) throws Exception {
+    adapter().insert(target, record);
+  }
+
+  /** Reads the record with this key, or null. */
+  protected Map<String, Object> readRecord(Object key) throws Exception {
+    return adapter().read(target, key);
+  }
+
+  /**
+   * Applies {@code changes} to the record with this key.
+   *
+   * @param before what the record holds now (do not modify it)
+   * @return false if there was no such record
+   */
+  protected boolean updateRecord(Object key, Map<String, Object> changes, Map<String, Object> before)
+      throws Exception {
+    return adapter().update(target, key, changes);
+  }
+
+  /** Deletes the record with this key; false if there was none. */
+  protected boolean deleteRecord(Object key) throws Exception {
+    return adapter().delete(target, key);
+  }
+
+  /**
+   * Runs a query generated from {@code record}, which must be in the
+   * database, and checks that it finds it.
+   */
+  private boolean generatedQuery(Map<String, Object> record) throws Exception {
+    if (queryGeneration == null) {
+      queryGeneration = QueryGeneration.forAdapter(queryConfig, adapter(), target);
+    }
+    GeneratedQuery q = queryGeneration.getGenerator().generateFor(record, recent.snapshot());
+    recent.offer(record);
+    if (q == null) {
+      return true;
+    }
+    RenderedQuery r = queryGeneration.render("query-" + q.getKind().label(), q);
+    return timed(r.getName(), () -> {
+      long n = runGeneratedQuery(r);
+      boolean ok = q.getKind() == org.stressframework.db.querygen.QueryGenerator.Kind.KEY ? n == 1 : n >= 1;
+      if (!ok) {
+        verificationFailed("generated query returned " + n + " results but should find record "
+            + Records.getPath(record, target.getKeyField()) + ": " + q.describe() + " -> " + r.getText()
+            + " " + r.getParams());
+      }
+      return ok;
+    });
+  }
+
+  /** Runs a generated query and returns the number of results; database-specific testers may override. */
+  protected long runGeneratedQuery(RenderedQuery query) throws Exception {
+    return adapter().query(target, query.getText(), query.getParams());
+  }
+
+  /** Whether reads are compared with what was written ({@code verify} parameter). */
+  protected boolean isVerifying() {
+    return verify;
   }
 
   // ------------------------------------------------------------------- mix
@@ -166,7 +255,7 @@ public class CRUDTester extends DatabaseTester {
       case INSERT: {
         Map<String, Object> record = generator.generate(iteration);
         boolean ok = timed("insert", () -> {
-          adapter().insert(target, record);
+          insertRecord(record);
           return true;
         });
         track(keyOf(record), record);
@@ -174,12 +263,15 @@ public class CRUDTester extends DatabaseTester {
       }
       case READ: {
         Object key = randomKey();
-        return timed("read", () -> check(expected.get(key), adapter().read(target, key), "read of " + key));
+        return timed("read", () -> check(expected.get(key), readRecord(key), "read of " + key));
       }
+      case QUERY:
+        return generatedQuery(expected.get(randomKey()));
       case UPDATE: {
         Object key = randomKey();
         Map<String, Object> changes = generator.generateChanges(iteration);
-        boolean ok = timed("update", () -> found(adapter().update(target, key, changes), "update", key));
+        Map<String, Object> before = expected.get(key);
+        boolean ok = timed("update", () -> found(updateRecord(key, changes, before), "update", key));
         if (ok) {
           Records.applyChanges(expected.get(key), changes);
         }
@@ -187,7 +279,7 @@ public class CRUDTester extends DatabaseTester {
       }
       default: {
         Object key = randomKey();
-        boolean ok = timed("delete", () -> found(adapter().delete(target, key), "delete", key));
+        boolean ok = timed("delete", () -> found(deleteRecord(key), "delete", key));
         untrack(key);
         return ok;
       }

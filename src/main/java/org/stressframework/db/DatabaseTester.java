@@ -53,6 +53,16 @@ public abstract class DatabaseTester extends IterativeStressTester {
   /** One database operation (or a group of steps) for this iteration. */
   protected abstract boolean runDatabaseIteration(long iteration) throws Exception;
 
+  /** The adapter used when the test file names none; null means one must be named. */
+  protected String defaultAdapterName() {
+    return null;
+  }
+
+  private boolean explicitTargetKey() {
+    List<Element> targets = testData.getElements("target");
+    return !targets.isEmpty() && !targets.get(0).getAttribute("key").isEmpty();
+  }
+
   /** Whether this tester needs a {@code <target>}; testers that do not can override. */
   protected boolean requiresTarget() {
     return true;
@@ -64,6 +74,12 @@ public abstract class DatabaseTester extends IterativeStressTester {
     if (adapterName == null) {
       adapterName = testData.getParameter("adapter");
     }
+    if (adapterName == null) {
+      adapterName = defaultAdapterName();
+    }
+    if (adapterName == null) {
+      throw new IllegalArgumentException(getTestType() + " needs an <adapter> (e.g. mongodb or memory)");
+    }
     templates = new TextTemplateParser();
     String fieldConfig = testData.getParameter("field-config");
     if (fieldConfig != null) {
@@ -73,15 +89,21 @@ public abstract class DatabaseTester extends IterativeStressTester {
     if (seqStart != null) {
       Sequences.startAt(Sequences.DEFAULT, Long.parseLong(seqStart.trim()));
     }
+    DatabaseAdapter defaults = DatabaseAdapterRegistry.newAdapter(adapterName);
     recordSpec = RecordSpec.fromTestData(testData);
     generator = new RecordGenerator(recordSpec, templates, threadName);
     target = Target.fromTestData(testData, recordSpec);
+    if (target != null && defaults.defaultKeyField() != null && recordSpec.getKeyField() == null
+        && !explicitTargetKey()) {
+      target = new Target(target.getName(), defaults.defaultKeyField(), target.getOptions());
+    }
     if (target == null && requiresTarget()) {
       throw new IllegalArgumentException(getTestType() + " needs a <target> (table, collection, ...)");
     }
     autoReconnect = testData.getBooleanParameter("auto-reconnect", true);
 
-    ConnectionMode mode = ConnectionMode.parse(testData.getParameter("connection-mode"));
+    String modeText = testData.getParameter("connection-mode");
+    ConnectionMode mode = modeText == null ? defaults.preferredConnectionMode() : ConnectionMode.parse(modeText);
     connection = new DatabaseConnection(adapterName, resolveConnectionInfo(), mode, getOperationName());
     if (mode != ConnectionMode.PER_ITERATION) {
       connection.open();
@@ -133,7 +155,8 @@ public abstract class DatabaseTester extends IterativeStressTester {
       ErrorCategory category = categorize(e);
       DatabaseStats.recordError(category);
       if (category == ErrorCategory.CONNECTION && autoReconnect
-          && connection.getMode() != ConnectionMode.PER_ITERATION) {
+          && connection.getMode() != ConnectionMode.PER_ITERATION
+          && !(connection.isOpen() && connection.getAdapter().reconnectsAutomatically())) {
         try {
           connection.reconnect();
           message("reconnected after connection failure: " + e);

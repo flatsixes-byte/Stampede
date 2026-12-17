@@ -12,6 +12,9 @@
  */
 package org.stressframework.db.memory;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -23,6 +26,7 @@ import org.stressframework.db.DatabaseException;
 import org.stressframework.db.ErrorCategory;
 import org.stressframework.db.Records;
 import org.stressframework.db.Target;
+import org.stressframework.db.querygen.QueryDialect;
 
 /**
  * A thread-safe in-memory database, used to try out the database testers
@@ -174,6 +178,23 @@ public class InMemoryAdapter implements DatabaseAdapter {
         throw new IllegalArgumentException("unknown command '" + command
             + "' (in-memory adapter supports create, drop, clear, count, drop-database)");
     }
+  }
+
+  @Override
+  public List<Map<String, Object>> sample(Target target, int max) throws Exception {
+    simulate();
+    List<Map<String, Object>> all = new ArrayList<>(collection(target).values());
+    Collections.shuffle(all);
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (Map<String, Object> r : all.subList(0, Math.min(max, all.size()))) {
+      out.add(Records.deepCopy(r));
+    }
+    return out;
+  }
+
+  @Override
+  public QueryDialect queryDialect() {
+    return new InMemoryQueryDialect();
   }
 
   @Override

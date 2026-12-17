@@ -113,6 +113,7 @@ Put your jar on the classpath, for example
 | `SleepTester` | Simulated latency and failure rate. No dependencies; use it for trials and as a template. |
 | `HttpTester` | Any HTTP endpoint (`java.net.http`). Supports a URL and body generated from templates, expected status and body, headers and basic auth. |
 | `LoadTester`, `CRUDTester`, `QueryTester`, `SetupTester` | Generic database testers. See [Database testing](#database-testing). |
+| `MongoLoadTester`, `MongoCRUDTester`, `MongoQueryTester` | MongoDB testers: directory loading, write styles, transactions, query options and explain plans. See [MongoDB](#mongodb). |
 | `SampleSchedule` | Scheduled job template (`ScheduleStressTester` + `PersistentStressJob`). |
 
 ## Test file reference
@@ -205,14 +206,14 @@ Connect with `telnet localhost 26666`, or script the commands with
 The `org.stressframework.db` package tests databases without being tied to
 any particular one. The testers deal only in generic **records**, which are
 maps of field names to values, and an **adapter** connects them to a
-specific database. Stampede includes an in-memory adapter (`memory`) for
-trying things out and for tests. Adapters for specific databases, such as
-MongoDB, can be added in their own packages.
+specific database. Stampede includes a MongoDB adapter (`mongodb`, see
+below) and an in-memory adapter (`memory`) for trying things out and for
+tests. Adapters for other databases can be added in their own packages.
 
 | Tester | Each iteration | Statistics |
 |---|---|---|
 | `SetupTester` | Runs adapter commands once (drop, create, indexes...). Usually listed in `setup-locations`. | `.command` |
-| `LoadTester` | Inserts one batch of generated records (`<batchsize>`, default 100). | `.insert-batch`, plus records/sec |
+| `LoadTester` | Inserts one batch of generated records (`<batchsize>`, default 100). Can generate queries from what it loaded. | `.insert-batch`, plus records/sec |
 | `CRUDTester` | **lifecycle**: create, read and verify, update, read and verify, delete, confirm it's gone. **mix**: weighted read/update/insert/delete over this thread's records. | One per step: `.create`, `.read`, `.update`... |
 | `QueryTester` | Runs one of several named queries, chosen by weight, and checks the result count is in range. | One per query name |
 
@@ -246,8 +247,124 @@ A test file names the adapter, the connection, the target and the record shape:
 * **Field types:** `string`, `int`, `long`, `double`, `decimal`, `boolean`, `timestamp`, `date`, `uuid` or `auto`. Dotted names (`address.city`) become nested fields.
 * **Built-in values:** `${SEQ}` (a sequence shared by all threads, so keys are unique; `sequence-start` sets its first value), `${UUID}`, `${THREAD}`, `${ITERATION}` and `${NOW}`. They can be mixed with data generator tokens and `A`/`N` patterns.
 * **Connections:** `DatabaseConnectionInfo` combines a server from `connectInfo.xml` (threads are spread round-robin across servers and users) with the test file's `<connection>`. `DatabaseConnection` handles opening, closing, health checks and reconnecting after connection failures. Each connect is timed as `<operation>.connect`.
-* **`connection-mode`:** `per-thread` (default), `shared` (one client for all threads with the same settings; the adapter must be thread-safe) or `per-iteration` (a new connection every operation, for testing connection storms).
+* **`connection-mode`:** `per-thread` (the default unless the adapter prefers another; MongoDB prefers `shared`), `shared` (one client for all threads with the same settings; the adapter must be thread-safe) or `per-iteration` (a new connection every operation, for testing connection storms).
 * **Error categories:** failures are counted as `TIMEOUT`, `CONNECTION`, `DUPLICATE_KEY`, `CONFLICT`, `AUTHENTICATION`, `VERIFICATION` or `OTHER`. They're published as telemetry `db.errors.<category>` and shown in the results log.
+
+### Query generation
+
+Any database tester can generate queries from real data. It's optional: add
+`<query-generation>` to the test file. Every query is built from an actual
+record, using that record's own values, so it's valid for the data and
+returns results. Queries run once to check this, and any that return
+nothing are dropped.
+
+```xml
+<query-generation>                   <!-- present = on; enabled="false" turns it off -->
+  <kinds>all</kinds>                 <!-- simple | complex | all, or a list of the kinds below -->
+  <count>20</count>                  <!-- queries to generate -->
+  <sample-size>500</sample-size>     <!-- records sampled to build them from -->
+  <output>${STRESS_HOME}/target/generated-queries.xml</output>   <!-- optional -->
+  <weight>10</weight>                <!-- CRUDTester mix: weight of the query operation -->
+  <seed>42</seed>                    <!-- optional: the same queries every run -->
+</query-generation>
+```
+
+| Kind | Builds | |
+|---|---|---|
+| `key` | the key field equals a value | simple |
+| `eq` | one field equals a value | simple |
+| `range` | a field between two values (numbers, dates) | simple |
+| `prefix` | a string field starts with... | simple |
+| `and` | two fields equal values | complex |
+| `and-range` | a field equals a value and another is in a range | complex |
+| `or` | one condition or another | complex |
+| `in` | a field equals any of several values | complex |
+| `top` | a filter, sorted by a number or date, first 10 | complex |
+| `group` | a filter, grouped by a field with a count per group | complex |
+
+Nested fields are used by their dotted path. Each adapter's query dialect
+writes the queries in its own language and leaves out the kinds it can't
+express. The in-memory adapter supports `key`, `eq`, `range`, `and` and
+`and-range`; MongoDB supports all of them.
+
+What each tester does with it:
+
+| Tester | With `<query-generation>` |
+|---|---|
+| `LoadTester` | Samples what all its threads load. When the last loader finishes, it generates queries, logs them and writes them to `<output>` as a `<queries>` file. |
+| `QueryTester` | At start-up, samples records already in the target, generates queries and adds them to its mix (with or without hand-written `<queries>`). |
+| `CRUDTester` | Lifecycle mode: after the update is read back, a query generated from that record must find it. Mix mode: a weighted `query` operation does the same with a random live record. Stats are per kind (`.query-eq`, `.query-range`...). This checks that queries and indexes see writes under load. |
+
+`QueryTester` can run a generated file with `<queries file="..."/>` or the
+`query-file` parameter. If the loader is still running, set
+`query-file-wait` to the number of seconds to wait for the file.
+
+### MongoDB
+
+`<adapter>mongodb</adapter>` (`org.stressframework.db.mongodb`, using the
+official MongoDB Java driver). Targets are collections, records are
+documents and dotted names are nested fields.
+
+```xml
+<adapter>mongodb</adapter>
+<connection>
+  <uri>mongodb://localhost:27017</uri>      <!-- or mongodb+srv://... for Atlas; URI options work too -->
+  <database>shop</database>
+  <username>stampede</username>
+  <password>${MONGODB_PASSWORD}</password>
+  <options>
+    <option name="max-pool-size">50</option>
+    <option name="write-concern">majority</option>
+  </options>
+</connection>
+<target>orders</target>
+<parameters>
+  <param name="connection-mode">shared</param>  <!-- one MongoClient for all threads -->
+</parameters>
+```
+
+* **Connection options:** `max-pool-size`, `min-pool-size`, `max-wait-ms`, `server-selection-timeout`, `write-concern`, `journal`, `read-preference`, `read-concern`, `retry-writes` and `retry-reads`, plus those under *Connecting to MongoDB* below. Also the standard `connect-timeout`, `timeout` (socket read) and `tls`. Options can also go in a `connectInfo.xml` server entry, as `config/samples/mongodb/connectInfo.xml` does.
+* **Keys:** use `_id` as the key field. With any other key field, the adapter creates a unique index on it the first time it uses the collection. Target option `key-index=false` turns that off.
+* **Queries** are Extended JSON, in one of three forms. A string that is exactly `:name` is replaced by the typed parameter `name`, so numbers and dates keep their type and nothing is spliced into the JSON text:
+
+  | Form | Example |
+  |---|---|
+  | Filter | `{"status": ":status", "qty": {"$gte": ":min"}}` |
+  | Find with options | `{"filter": {...}, "sort": {"ordered": -1}, "limit": 20, "projection": {...}, "skip": 0, "hint": {...}}` |
+  | Aggregation | `[{"$match": {...}}, {"$group": {"_id": "$address.city", "n": {"$sum": 1}}}]` |
+
+  Every result is read from the cursor, so the full cost of the query is measured.
+* **Setup commands:** `ping`, `create`, `drop`, `clear`, `count`, `drop-database`, `index {"field": 1}`, `unique-index {...}`, `drop-indexes` and `command {...}` (any database command).
+* **Errors:** driver exceptions and server codes map to the categories (E11000 is `DUPLICATE_KEY`, WriteConflict is `CONFLICT`, server selection and socket timeouts are `TIMEOUT`, and so on).
+* **Testing against a server:** `STAMPEDE_MONGODB_URI=mongodb://localhost:27017 mvn verify` also runs the adapter contract tests and the MongoDB tester tests against that server, in the databases `stampede_contract` and `stampede_testers`. CI does this against MongoDB 7.0 and 8.0.
+
+#### Connecting to MongoDB
+
+* **Connect time is real.** The driver connects lazily, so the adapter pings when it opens (`verify-connection`, default true). Wrong hosts or passwords therefore fail at once, as `CONNECTION`, `TIMEOUT` or `AUTHENTICATION`, and `.connect` measures a real round trip.
+* **One client, many threads.** A MongoClient is thread-safe and has its own connection pool (up to `max-pool-size`, which defaults to 100). For this reason the adapter prefers `connection-mode` `shared`. With `per-thread`, keep `max-pool-size` small. `max-connecting` limits how fast a pool opens connections (the driver's default is 2).
+* **No reconnect storms.** The driver recovers from network errors and primary elections by itself. Testers therefore don't close and reopen the client after a connection error.
+* **Credentials:** `<username>` and `<password>` need no URL-encoding. In a URI, special characters must be percent-encoded. `auth-source` defaults to the URI's `authSource`, else `$external` for X.509, PLAIN (LDAP), GSSAPI (Kerberos) and AWS, else `admin`. `auth-mechanism` picks one explicitly.
+* **Replica sets:** connecting to one member makes the driver connect to the hostnames in the replica set's own configuration. If those don't resolve from the test machine (Docker, or a single-node replica set), use `direct-connection` (or `?directConnection=true`). `replica-set` requires a set name.
+* **TLS:** `tls`, `tls-ca-file` (a PEM file with a private or self-signed CA), `tls-keystore` and `tls-keystore-password` (a PKCS#12 client certificate for X.509), and `tls-allow-invalid-hostnames`. `mongodb+srv://` turns TLS on by itself.
+* Other options: `max-idle-ms`, `compressors` (`zlib`), `app-name` (shows in the server logs).
+
+#### MongoDB testers
+
+`MongoLoadTester`, `MongoCRUDTester` and `MongoQueryTester` extend the
+generic testers and default to `<adapter>mongodb</adapter>`. Everything
+above still applies, including weights, verification and query
+generation. They add MongoDB's own features:
+
+| Tester | Adds |
+|---|---|
+| `MongoLoadTester` | **Directory loading:** the `load-directory` parameter loads every `.json` (one document, an array, or one per line), `.jsonl`, `.ndjson` and `.bson` (mongodump) file, gzipped or not. mongodump's `*.metadata.json` files are skipped. All threads share the files, each document is loaded once, and the run ends when the files run out. `file-pattern`, `recursive` and `max-batches` narrow it down. Other parameters: `insert-mode` `many` or `one`, `ordered` (default false: rejected documents, such as duplicates, are counted by category and the rest still load), `bypass-document-validation`, `measure-bytes` (MB/sec), `write-concern` and `journal`. |
+| `MongoCRUDTester` | `create-style` `insert` or `upsert`. `update-style` `set`, `inc` ($inc by the difference), `replace` (replaceOne) or `find-and-modify` (findOneAndUpdate; the returned document is checked). `delete-style` `delete` or `find-and-delete`. `transactions` puts each write in a multi-document transaction; it needs a replica set and is checked at start-up. `causal-consistency` gives read-your-writes, even from secondaries. Also `write-concern`, `read-preference` and `read-concern`. |
+| `MongoQueryTester` | Per-query attributes, which can also be set for every query as test parameters: `type` `count` or `distinct` (with `field`), `max-time-ms`, `batch-size`, `allow-disk-use`, `comment`, `read-preference`, `explain` (logs the plan once at start-up: stages, keys and documents examined) and `require-index` (fails at start-up on a collection scan). |
+
+Transactions on one machine: start `mongod --replSet rs0`, run
+`rs.initiate()` once in mongosh, and set `direct-connection` to true.
+
+Samples: `config/samples/mongodb/`. `./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml` runs them all against the server in `config/samples/mongodb/connectInfo.xml` (`mongodb://localhost:27017`).
 
 ### Writing an adapter
 
@@ -258,7 +375,8 @@ your class in `META-INF/services/org.stressframework.db.DatabaseAdapter`.
 The adapter is given a `DatabaseConnectionInfo` and never reads config files
 itself. Extend `AbstractDatabaseAdapterContractTest` (in the test sources)
 to check your adapter against the behaviour the testers rely on.
-`db.memory.InMemoryAdapter` is the reference implementation.
+`db.memory.InMemoryAdapter` is the reference implementation, and
+`db.mongodb.MongoDbAdapter` is a full one for a real database.
 
 Samples: `config/samples/db/`. See `config/samples/README.md` for an index of every sample.
 
