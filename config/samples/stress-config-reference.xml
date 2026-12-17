@@ -71,7 +71,7 @@
        this file: results/2026-12-17_12-23-05_stress-config-reference/.
        It holds operations.csv.gz (every operation), events.csv (stalls),
        telemetry.jsonl (a telemetry snapshot per stats interval),
-       summary.csv / summary.json, results.log and console.log.
+       summary.csv / summary.json, results.log, console.log and report.html.
        Default: ${STRESS_HOME}/results, or ./results. -->
   <results-dir>${STRESS_HOME}/results</results-dir>
 
@@ -83,6 +83,18 @@
        A test file with <logfilename>auto</logfilename> writes here. An
        existing file is renamed with its date before the run, never appended. -->
   <!-- <results-logfile>${STRESS_HOME}/target/stress-results.log</results-logfile> -->
+
+  <!-- Optional pass/fail limits, checked against the final statistics when
+       the run ends. A missed limit makes the run exit with code 3. Limits:
+       p50-ms p90-ms p95-ms p99-ms p99.9-ms max-ms mean-ms (at most),
+       error-rate (at most, 0.1% or 0.001), max-failures (at most) and
+       min-throughput (at least, per second). operation may use *, and an
+       SLO whose operation never ran fails.
+  <slos>
+    <slo operation="SleepTester" p99-ms="250" error-rate="0.1%"/>
+    <slo operation="mongo-crud.*" p99.9-ms="50"/>
+  </slos>
+  -->
 
   <!-- Seconds between STATS lines (count, failures, p50/p90/p95/p99/p99.9,
        throughput per operation) on screen, in the log and in telemetry.

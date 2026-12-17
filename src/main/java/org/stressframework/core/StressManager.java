@@ -34,6 +34,7 @@ import org.stressframework.results.ResponseTimeStats;
 import org.stressframework.results.ResultsLogger;
 import org.stressframework.results.ResultsLoggers;
 import org.stressframework.results.RunResults;
+import org.stressframework.results.Slo;
 import org.stressframework.schedule.StressScheduler;
 import org.stressframework.telemetry.TelemetryServer;
 import org.stressframework.telemetry.TelemetryWatcher;
@@ -254,9 +255,13 @@ public class StressManager implements CommandHandler {
       threadMgr.stopAllTests();
     } finally {
       maybePublishStats(true);
+      if (!checkSlos() && exitCode == 0) {
+        exitCode = EXIT_SLO_FAILED;
+      }
       shutdownServices();
     }
-    System.out.println(exitCode == 0 ? "StressManager has completed" : "StressManager failed");
+    System.out.println(exitCode == 0 ? "StressManager has completed"
+        : exitCode == EXIT_SLO_FAILED ? "StressManager has completed, but SLOs failed" : "StressManager failed");
     return exitCode;
   }
 
@@ -319,6 +324,41 @@ public class StressManager implements CommandHandler {
     if (testFile != null) {
       testFiles.add(testFile);
     }
+  }
+
+  /** Exit code of a run that completed but missed one or more of its SLOs. */
+  public static final int EXIT_SLO_FAILED = 3;
+
+  /**
+   * Checks the config's SLOs against the final statistics, prints and logs
+   * each result and saves them with the run.
+   *
+   * @return true if there are none or all passed
+   */
+  private boolean checkSlos() {
+    if (config.getSlos().isEmpty()) {
+      return true;
+    }
+    List<Slo.SloResult> results = Slo.checkAll(config.getSlos(), ResponseTimeStats.global().summaries());
+    boolean passed = Slo.allPassed(results);
+    String heading = "SLO " + (passed ? "PASSED" : "FAILED") + ": "
+        + results.stream().filter(r -> r.passed).count() + " of " + results.size() + " limits met";
+    System.out.println(heading);
+    if (runLog != null) {
+      runLog.logMessage(heading);
+    }
+    for (Slo.SloResult r : results) {
+      System.out.println("  " + r);
+      if (runLog != null) {
+        runLog.logMessage("SLO " + r);
+      }
+    }
+    if (run != null) {
+      run.setSloResults(results);
+      run.putInfo("slo_passed", Boolean.toString(passed));
+    }
+    publish("StressManager.slo_passed", Boolean.toString(passed));
+    return passed;
   }
 
   private void maybePublishStats(boolean force) {

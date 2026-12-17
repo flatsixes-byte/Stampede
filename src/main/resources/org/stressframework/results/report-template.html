@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stampede run report</title>
+<!-- Written by Stampede (RunReport). Self-contained: no external scripts, styles or fonts. -->
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-1: #ffffff;
+  --surface-2: #f6f6f6;
+  --border: #e3e3e3;
+  --grid: #ebebeb;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --good: #0aac23;
+  --good-text: #006c10;
+  --critical: #dc3c3d;
+  --critical-text: #b3261e;
+  --warning: #fbb315;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-1: #191919;
+    --surface-2: #222222;
+    --border: #383838;
+    --grid: #2e2e2e;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --good-text: #3cc853;
+    --critical-text: #f07070;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-1: #191919;
+  --surface-2: #222222;
+  --border: #383838;
+  --grid: #2e2e2e;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --good-text: #3cc853;
+  --critical-text: #f07070;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body.viz-root {
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 24px; margin: 0 0 4px; font-weight: 650; }
+h2 { font-size: 17px; margin: 40px 0 12px; font-weight: 650; }
+h3 { font-size: 14px; margin: 24px 0 4px; font-weight: 600; }
+.sub { color: var(--text-secondary); margin: 0; }
+.mono, td.num, th.num { font-variant-numeric: tabular-nums; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin: 20px 0 0; }
+.fact { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
+.fact .k { color: var(--text-secondary); font-size: 12px; }
+.fact .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; padding: 3px 10px; border-radius: 999px;
+  border: 1.5px solid currentColor; font-size: 13px; }
+.badge.pass { color: var(--good-text); }
+.badge.fail { color: var(--critical-text); }
+.badge svg, .status svg { width: 14px; height: 14px; flex: none; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 600; }
+td.num, th.num { text-align: right; }
+.scroll { overflow-x: auto; }
+.status { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.status.pass { color: var(--good-text); }
+.status.fail { color: var(--critical-text); }
+.filters { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 0 0 8px; }
+.filters label { color: var(--text-secondary); font-size: 13px; display: inline-flex; gap: 8px; align-items: center; }
+select, button { font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 4px 10px; background: transparent; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface-2); font-weight: 600; }
+.chart { position: relative; margin: 0 0 8px; }
+.chart > svg { display: block; width: 100%; overflow: visible; }
+.chart .title { font-weight: 600; margin: 20px 0 2px; }
+.chart .note { color: var(--text-secondary); font-size: 12px; margin: 0 0 4px; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin: 2px 0 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 16px; height: 2px; border-radius: 1px; }
+.axis text, .lbl { fill: var(--text-secondary); font-size: 11px; }
+.dlbl { fill: var(--text-primary); font-size: 11px; font-weight: 600; }
+.grid line { stroke: var(--grid); stroke-width: 1; }
+.base { stroke: var(--border); stroke-width: 1; }
+.ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.s1 { stroke: var(--series-1); }
+.s2 { stroke: var(--series-2); }
+.f1 { fill: var(--series-1); }
+.f2 { fill: var(--series-2); }
+.s3 { stroke: var(--series-3); }
+.f3 { fill: var(--series-3); }
+.err { fill: var(--critical); }
+.ev line { stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.cross { stroke: var(--text-secondary); stroke-width: 1; }
+.dot { stroke: var(--surface-1); stroke-width: 2; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12); min-width: 150px; display: none; z-index: 2; }
+.tip .t { color: var(--text-secondary); margin-bottom: 4px; }
+.tip .row { display: flex; justify-content: space-between; gap: 14px; align-items: center; }
+.tip .row b { font-variant-numeric: tabular-nums; }
+.tip .key { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.tip .key i { width: 10px; height: 2px; display: inline-block; }
+details { margin: 8px 0 0; }
+summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+.empty { color: var(--text-secondary); font-size: 13px; margin: 4px 0 0; }
+footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
+@media print { .filters, details { display: none; } .tip { display: none !important; } }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <header>
+    <h1 id="title">Stampede run report</h1>
+    <p class="sub" id="subtitle"></p>
+    <div class="facts" id="facts"></div>
+  </header>
+
+  <section id="slo-section" hidden>
+    <h2>SLOs <span id="slo-badge"></span></h2>
+    <div class="scroll"><table id="slo-table"></table></div>
+  </section>
+
+  <section>
+    <h2>Over time</h2>
+    <div class="filters">
+      <label>Operation <select id="op"></select></label>
+      <label>Response time scale
+        <span class="seg" role="group" aria-label="Response time scale">
+          <button type="button" id="scale-linear" aria-pressed="true">Linear</button>
+          <button type="button" id="scale-log" aria-pressed="false">Log</button>
+        </span>
+      </label>
+    </div>
+    <p class="empty" id="window-note"></p>
+    <div class="chart" id="chart-rate"></div>
+    <div class="chart" id="chart-latency"></div>
+    <div class="chart" id="chart-errors"></div>
+    <details>
+      <summary>Table view of these charts</summary>
+      <div class="scroll"><table id="window-table"></table></div>
+    </details>
+  </section>
+
+  <section>
+    <h2>Statistics for the whole run</h2>
+    <p class="sub" id="stats-note"></p>
+    <div class="scroll"><table id="stats-table"></table></div>
+  </section>
+
+  <section id="events-section" hidden>
+    <h2>Stall events</h2>
+    <div class="scroll"><table id="events-table"></table></div>
+  </section>
+
+  <footer id="footer"></footer>
+</main>
+
+<script type="application/json" id="report-data">/*REPORT_DATA*/null</script>
+<script>
+(function () {
+  "use strict";
+  var DATA = JSON.parse(document.getElementById("report-data").textContent);
+  var S = DATA.summary || {};
+  var RUN = S.run || {};
+  var OPS = S.operations || [];
+  var W = DATA.window_sec || 1;
+  var NW = DATA.windows || 0;
+  var SERIES = DATA.series || {};
+  var EVENTS = DATA.events || [];
+  var SVGNS = "http://www.w3.org/2000/svg";
+
+  // ---------------------------------------------------------------- helpers
+  function el(tag, attrs, text) {
+    var e = document.createElement(tag);
+    if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function sv(tag, attrs, text) {
+    var e = document.createElementNS(SVGNS, tag);
+    if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function num(v) { var n = typeof v === "number" ? v : parseFloat(v); return isNaN(n) ? null : n; }
+  function fmtMs(v) {
+    if (v == null) return "–";
+    if (v === 0 || v >= 100) return Math.round(v).toLocaleString("en-US");
+    if (v >= 10) return v.toFixed(1);
+    if (v >= 1) return v.toFixed(2);
+    return v.toFixed(3);
+  }
+  function fmtRate(v) {
+    if (v == null) return "–";
+    if (v === 0 || v >= 100) return Math.round(v).toLocaleString("en-US");
+    if (v >= 10) return v.toFixed(1);
+    return v.toFixed(2);
+  }
+  function fmtInt(v) { return v == null ? "–" : Math.round(v).toLocaleString("en-US"); }
+  function fmtClock(sec) {
+    sec = Math.round(sec);
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    var mm = (h > 0 && m < 10 ? "0" : "") + m, ss = (s < 10 ? "0" : "") + s;
+    return (h > 0 ? h + ":" : "") + mm + ":" + ss;
+  }
+  function parseTime(s) { var d = s ? new Date(s) : null; return d && !isNaN(d) ? d : null; }
+  var started = parseTime(RUN.started), ended = parseTime(RUN.ended);
+  var duration = started && ended ? (ended - started) / 1000 : NW * W;
+  function windowLen(i) {
+    if (i < NW - 1) return W;
+    var rest = duration - (NW - 1) * W;
+    return rest > 0.5 && rest < W ? rest : W;
+  }
+  function icon(ok) {
+    var s = sv("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" });
+    s.appendChild(sv("path", ok
+      ? { d: "M3 8.5l3 3 7-7", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round" }
+      : { d: "M4 4l8 8M12 4l-8 8", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round" }));
+    return s;
+  }
+  function statusCell(ok, passText, failText) {
+    var span = el("span", { "class": "status " + (ok ? "pass" : "fail") });
+    span.appendChild(icon(ok));
+    span.appendChild(document.createTextNode(ok ? (passText || "PASS") : (failText || "FAIL")));
+    return span;
+  }
+  function table(t, headers, rows, numeric) {
+    t.textContent = "";
+    var thead = el("thead"), tr = el("tr");
+    headers.forEach(function (h, i) { tr.appendChild(el("th", numeric && numeric[i] ? { "class": "num" } : null, h)); });
+    thead.appendChild(tr);
+    t.appendChild(thead);
+    var tbody = el("tbody");
+    rows.forEach(function (r) {
+      var row = el("tr");
+      r.forEach(function (c, i) {
+        var td = el("td", numeric && numeric[i] ? { "class": "num" } : null);
+        if (c instanceof Node) td.appendChild(c); else td.textContent = c == null ? "" : c;
+        row.appendChild(td);
+      });
+      tbody.appendChild(row);
+    });
+    t.appendChild(tbody);
+  }
+
+  // ---------------------------------------------------------------- header
+  document.getElementById("title").textContent = "Stampede run: " + (RUN.name || "unnamed");
+  document.title = "Stampede run: " + (RUN.name || "unnamed");
+  document.getElementById("subtitle").textContent =
+    (RUN.started ? RUN.started.replace("T", " ") : "") + (RUN.ended ? "  to  " + RUN.ended.replace("T", " ") : "  (still running or not closed)")
+    + (RUN.host ? "  ·  " + RUN.host : "") + (RUN.java ? "  ·  Java " + RUN.java : "");
+  var totalOps = 0, totalFail = 0;
+  OPS.forEach(function (o) { totalOps += num(o.count) || 0; totalFail += num(o.failures) || 0; });
+  var stalls = S.stalls || {};
+  var facts = [
+    ["Duration", fmtClock(duration)],
+    ["Operations", fmtInt(S.operations_logged != null ? S.operations_logged : totalOps)],
+    ["Failures", fmtInt(totalFail)],
+    ["Stalled / abandoned", (stalls.stalled || 0) + " / " + (stalls.abandoned || 0)],
+    ["Users", RUN.min_users != null ? RUN.min_users + " to " + RUN.max_users : "–"],
+    ["Config", RUN.stress_config ? RUN.stress_config.split("/").pop() : (RUN.test_files || "–")]
+  ];
+  var factsEl = document.getElementById("facts");
+  facts.forEach(function (f) {
+    var d = el("div", { "class": "fact" });
+    d.appendChild(el("div", { "class": "k" }, f[0]));
+    d.appendChild(el("div", { "class": "v" }, f[1]));
+    factsEl.appendChild(d);
+  });
+
+  // ---------------------------------------------------------------- SLOs
+  if (S.slos && S.slos.length) {
+    document.getElementById("slo-section").hidden = false;
+    var passed = S.slo_passed === true || S.slo_passed === "true";
+    var badge = el("span", { "class": "badge " + (passed ? "pass" : "fail") });
+    badge.appendChild(icon(passed));
+    badge.appendChild(document.createTextNode(passed ? "All met" : "Failed"));
+    document.getElementById("slo-badge").appendChild(badge);
+    table(document.getElementById("slo-table"), ["Result", "Operation", "Limit", "Actual", "Allowed"],
+      S.slos.map(function (r) {
+        var ok = r.passed === true || r.passed === "true";
+        return [statusCell(ok), r.operation, r.metric, r.actual, r.limit];
+      }), [false, false, false, true, true]);
+  }
+
+  // ---------------------------------------------------------------- stats table
+  var paced = OPS.some(function (o) { return o.paced === true || o.paced === "true"; });
+  document.getElementById("stats-note").textContent = "Times in milliseconds."
+    + (paced ? " Operations marked (rate) are paced to a schedule: their times are response times from the scheduled start, which include any wait when the test fell behind." : "");
+  table(document.getElementById("stats-table"),
+    ["Operation", "Count", "Failures", "Skipped", "p50", "p90", "p95", "p99", "p99.9", "Max", "Mean", "Per sec"],
+    OPS.map(function (o) {
+      var rate = o.paced === true || o.paced === "true";
+      return [o.operation + (rate ? " (rate)" : ""), fmtInt(num(o.count)), fmtInt(num(o.failures)), fmtInt(num(o.skipped)),
+        fmtMs(num(o.p50_ms)), fmtMs(num(o.p90_ms)), fmtMs(num(o.p95_ms)), fmtMs(num(o.p99_ms)), fmtMs(num(o.p999_ms)),
+        fmtMs(num(o.max_ms)), fmtMs(num(o.mean_ms)), fmtRate(num(o.throughput_per_sec))];
+    }), [false, true, true, true, true, true, true, true, true, true, true, true]);
+
+  // ---------------------------------------------------------------- events
+  if (EVENTS.length) {
+    document.getElementById("events-section").hidden = false;
+    table(document.getElementById("events-table"), ["Time", "At", "Event", "Thread", "Test", "Operation", "Running", "Detail"],
+      EVENTS.map(function (e) {
+        return [(e.time || "").replace("T", " "), fmtClock(e.t), e.event, e.thread, e.test, e.operation,
+          e.running_ms ? fmtMs(num(e.running_ms)) + " ms" : "", e.detail];
+      }), [false, true, false, true, false, false, true, false]);
+  }
+
+  // ---------------------------------------------------------------- charts
+  var opNames = Object.keys(SERIES).sort(function (a, b) { return total(b) - total(a) || (a < b ? -1 : 1); });
+  function total(op) { return (SERIES[op].n || []).reduce(function (s, v) { return s + v; }, 0); }
+  var opSel = document.getElementById("op");
+  opNames.forEach(function (op) { opSel.appendChild(el("option", { value: op }, op + "  (" + fmtInt(total(op)) + ")")); });
+  var state = { op: opNames[0], log: false, chosen: false };
+  // a stall dwarfs everything else on a linear scale: start such operations on log
+  function wantsLog(op) {
+    var s = SERIES[op], p99 = 0, max = 0;
+    if (!s) return false;
+    s.p99.forEach(function (v) { if (v != null && v > p99) p99 = v; });
+    s.max.forEach(function (v) { if (v != null && v > max) max = v; });
+    return p99 > 0 && max > 20 * p99;
+  }
+  document.getElementById("window-note").textContent = NW
+    ? "Each point is one " + (W >= 60 ? (W / 60) + " minute" : W + " second") + " window of operations, placed by when they started."
+      + " Percentiles are worked out per window from every operation in it."
+    : "No operations were logged for this run (operations-log may be off).";
+
+  function niceStep(span, target) {
+    var raw = span / Math.max(1, target), mag = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / mag;
+    return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 5 ? 5 : 10) * mag;
+  }
+  function timeStep(span) {
+    var steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400];
+    for (var i = 0; i < steps.length; i++) if (span / steps[i] <= 8) return steps[i];
+    return steps[steps.length - 1];
+  }
+
+  /**
+   * Draws a time chart.  spec: {host, title, note, unit, series:[{name, cls, values, fmt}], bars, log}
+   * values are per window (null = no data); x is the window's middle.
+   */
+  function drawChart(spec) {
+    var host = spec.host;
+    host.textContent = "";
+    host.appendChild(el("div", { "class": "title" }, spec.title));
+    if (spec.note) host.appendChild(el("div", { "class": "note" }, spec.note));
+    if (spec.series.length > 1) {
+      var lg = el("div", { "class": "legend" });
+      spec.series.forEach(function (s) {
+        var item = el("span"), key = el("i");
+        key.style.background = getComputedStyle(document.body).getPropertyValue(s.cssVar);
+        item.appendChild(key);
+        item.appendChild(document.createTextNode(s.name));
+        lg.appendChild(item);
+      });
+      host.appendChild(lg);
+    }
+    var width = Math.max(320, host.clientWidth), height = spec.height || 220;
+    var m = { l: 56, r: spec.series.length > 1 ? 44 : 16, t: 14, b: 26 };
+    var pw = width - m.l - m.r, ph = height - m.t - m.b;
+    var xMax = Math.max(W, duration, NW * W);
+    var x = function (sec) { return m.l + sec / xMax * pw; };
+
+    var all = [];
+    spec.series.forEach(function (s) { s.values.forEach(function (v) { if (v != null) all.push(v); }); });
+    var yMax = all.length ? Math.max.apply(null, all) : 1;
+    var y, ticks = [];
+    if (spec.log) {
+      var pos = all.filter(function (v) { return v > 0; });
+      var lo = Math.pow(10, Math.floor(Math.log10(pos.length ? Math.min.apply(null, pos) : 0.01)));
+      var hi = Math.pow(10, Math.ceil(Math.log10(Math.max(yMax, lo * 10))));
+      y = function (v) { v = Math.max(v, lo); return m.t + ph - (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * ph; };
+      for (var p = lo; p <= hi * 1.0001; p *= 10) ticks.push(p);
+    } else {
+      if (yMax <= 0) yMax = 1;
+      var step = niceStep(yMax, 4);
+      if (spec.integer) step = Math.max(1, Math.round(step));
+      var top = Math.ceil(yMax / step) * step;
+      y = function (v) { return m.t + ph - v / top * ph; };
+      for (var t = 0; t <= top + step / 2; t += step) ticks.push(t);
+    }
+
+    var svg = sv("svg", { viewBox: "0 0 " + width + " " + height, width: width, height: height, role: "img",
+      "aria-label": spec.title + " for " + state.op + " over the run; the table view below has every value" });
+    var grid = sv("g", { "class": "grid" }), axis = sv("g", { "class": "axis" });
+    ticks.forEach(function (tv) {
+      var yy = y(tv);
+      grid.appendChild(sv("line", { x1: m.l, x2: m.l + pw, y1: yy, y2: yy }));
+      axis.appendChild(sv("text", { x: m.l - 8, y: yy + 4, "text-anchor": "end" }, spec.fmt(tv)));
+    });
+    var ts = timeStep(xMax);
+    for (var tx = 0; tx <= xMax + 0.001; tx += ts) {
+      axis.appendChild(sv("text", { x: x(tx), y: m.t + ph + 18, "text-anchor": "middle" }, fmtClock(tx)));
+    }
+    svg.appendChild(grid);
+    svg.appendChild(sv("line", { "class": "base", x1: m.l, x2: m.l + pw, y1: m.t + ph, y2: m.t + ph }));
+    svg.appendChild(axis);
+
+    // stall events: dashed reference lines, named at the top when there are few
+    var evg = sv("g", { "class": "ev" });
+    EVENTS.forEach(function (e) {
+      var ex = x(Math.min(e.t, xMax));
+      evg.appendChild(sv("line", { x1: ex, x2: ex, y1: m.t, y2: m.t + ph }));
+      if (EVENTS.length <= 6) {
+        evg.appendChild(sv("text", { "class": "lbl", x: ex + 4, y: m.t + 10 }, e.event));
+      }
+    });
+    svg.appendChild(evg);
+
+    if (spec.bars) {
+      var s0 = spec.series[0], bw = Math.max(1, Math.min(24, pw / NW - 2));
+      s0.values.forEach(function (v, i) {
+        if (!v) return;
+        var cx = x((i + 0.5) * W), yy = y(v), h = m.t + ph - yy, r = Math.min(4, bw / 2, h);
+        // rounded at the data end, square at the baseline
+        var d = "M" + (cx - bw / 2) + "," + (m.t + ph) + "V" + (yy + r) + "Q" + (cx - bw / 2) + "," + yy + " " + (cx - bw / 2 + r) + "," + yy
+          + "H" + (cx + bw / 2 - r) + "Q" + (cx + bw / 2) + "," + yy + " " + (cx + bw / 2) + "," + (yy + r) + "V" + (m.t + ph) + "Z";
+        svg.appendChild(sv("path", { d: d, "class": s0.fill }));
+      });
+    } else {
+      spec.series.forEach(function (s) {
+        var d = "", pen = false, lastI = -1;
+        s.values.forEach(function (v, i) {
+          if (v == null) { pen = false; return; }
+          d += (pen ? "L" : "M") + x((i + 0.5) * W).toFixed(1) + "," + y(v).toFixed(1);
+          pen = true; lastI = i;
+        });
+        svg.appendChild(sv("path", { d: d, "class": "ln " + s.cls }));
+        // a lone point would not show as a line
+        s.values.forEach(function (v, i) {
+          var prev = i > 0 ? s.values[i - 1] : null, next = i < s.values.length - 1 ? s.values[i + 1] : null;
+          if (v != null && prev == null && next == null) {
+            svg.appendChild(sv("circle", { cx: x((i + 0.5) * W), cy: y(v), r: 3, "class": s.fill }));
+          }
+        });
+        if (spec.series.length > 1 && lastI >= 0) {
+          s.endY = y(s.values[lastI]);
+          s.endX = x((lastI + 0.5) * W);
+        }
+      });
+      // direct labels at the line ends, kept apart
+      var labelled = spec.series.filter(function (s) { return s.endY != null; })
+        .sort(function (a, b) { return a.endY - b.endY; });
+      labelled.forEach(function (s, k) {
+        s.labelY = k === 0 ? s.endY : Math.max(s.endY, labelled[k - 1].labelY + 12);
+      });
+      labelled.forEach(function (s) {
+        svg.appendChild(sv("text", { "class": "dlbl", x: s.endX + 6, y: (s.labelY != null ? s.labelY : s.endY) + 4 }, s.name));
+      });
+    }
+
+    // hover: crosshair snapped to the nearest window, one tooltip for every series
+    var cross = sv("line", { "class": "cross", y1: m.t, y2: m.t + ph, visibility: "hidden" });
+    svg.appendChild(cross);
+    var dots = spec.bars ? [] : spec.series.map(function (s) {
+      var c = sv("circle", { r: 4, "class": "dot " + s.fill, visibility: "hidden" });
+      svg.appendChild(c);
+      return c;
+    });
+    var hit = sv("rect", { x: m.l, y: m.t, width: pw, height: ph, fill: "transparent", tabindex: "0" });
+    svg.appendChild(hit);
+    host.appendChild(svg);
+    var tip = el("div", { "class": "tip", role: "status" });
+    host.appendChild(tip);
+
+    function show(i) {
+      if (i < 0 || i >= NW) return hide();
+      var cx = x((i + 0.5) * W);
+      cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
+      tip.textContent = "";
+      tip.appendChild(el("div", { "class": "t" }, fmtClock(i * W) + " to " + fmtClock(i * W + windowLen(i))));
+      spec.series.forEach(function (s, k) {
+        var v = s.values[i];
+        if (dots[k]) {
+          if (v == null) dots[k].setAttribute("visibility", "hidden");
+          else { dots[k].setAttribute("cx", cx); dots[k].setAttribute("cy", y(v)); dots[k].setAttribute("visibility", "visible"); }
+        }
+        var row = el("div", { "class": "row" }), key = el("span", { "class": "key" }), sw = el("i");
+        sw.style.background = getComputedStyle(document.body).getPropertyValue(s.cssVar);
+        key.appendChild(sw); key.appendChild(document.createTextNode(s.name));
+        row.appendChild(key); row.appendChild(el("b", null, v == null ? "–" : s.fmt(v) + (spec.unit ? " " + spec.unit : "")));
+        tip.appendChild(row);
+      });
+      (spec.extra || []).forEach(function (ex) {
+        var row = el("div", { "class": "row" });
+        row.appendChild(el("span", { "class": "key" }, ex.name));
+        row.appendChild(el("b", null, ex.fmt(ex.values[i])));
+        tip.appendChild(row);
+      });
+      EVENTS.forEach(function (e) {
+        if (e.t >= i * W && e.t < i * W + windowLen(i)) tip.appendChild(el("div", { "class": "t" }, e.event + " thread " + e.thread + " at " + fmtClock(e.t)));
+      });
+      tip.style.display = "block";
+      var scale = svg.getBoundingClientRect().width / width;
+      var left = cx * scale + 14, tw = tip.offsetWidth;
+      if (left + tw > host.clientWidth) left = cx * scale - tw - 14;
+      tip.style.left = Math.max(0, left) + "px";
+      tip.style.top = (svg.offsetTop + m.t * scale) + "px";
+    }
+    function hide() {
+      cross.setAttribute("visibility", "hidden");
+      dots.forEach(function (d) { d.setAttribute("visibility", "hidden"); });
+      tip.style.display = "none";
+    }
+    var focusI = -1;
+    hit.addEventListener("pointermove", function (ev) {
+      var r = svg.getBoundingClientRect(), sec = ((ev.clientX - r.left) * width / r.width - m.l) / pw * xMax;
+      show(focusI = Math.min(NW - 1, Math.max(0, Math.floor(sec / W))));
+    });
+    hit.addEventListener("pointerleave", hide);
+    hit.addEventListener("blur", hide);
+    hit.addEventListener("keydown", function (ev) {
+      if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+        focusI = Math.min(NW - 1, Math.max(0, focusI + (ev.key === "ArrowRight" ? 1 : -1)));
+        show(focusI);
+        ev.preventDefault();
+      }
+    });
+    hit.addEventListener("focus", function () { show(focusI < 0 ? (focusI = 0) : focusI); });
+  }
+
+  function render() {
+    var s = SERIES[state.op];
+    var rate = document.getElementById("chart-rate"), lat = document.getElementById("chart-latency"),
+      errs = document.getElementById("chart-errors");
+    if (!s || !NW) { rate.textContent = ""; lat.textContent = ""; errs.textContent = ""; return; }
+    var perSec = s.n.map(function (n, i) { return n / windowLen(i); });
+    var pacedOp = OPS.some(function (o) { return o.operation === state.op && (o.paced === true || o.paced === "true"); });
+    drawChart({ host: rate, title: "Operations per second", fmt: fmtRate, unit: "/s",
+      series: [{ name: "per sec", cls: "s1", fill: "f1", cssVar: "--series-1", values: perSec, fmt: fmtRate }],
+      extra: [{ name: "operations", values: s.n, fmt: fmtInt }] });
+    drawChart({ host: lat, title: (pacedOp ? "Response time" : "Service time") + " (ms)",
+      note: pacedOp ? "This operation is paced to a schedule: times run from its scheduled start." : null,
+      fmt: fmtMs, unit: "ms", log: state.log, height: 260,
+      series: [
+        { name: "p50", cls: "s1", fill: "f1", cssVar: "--series-1", values: s.p50, fmt: fmtMs },
+        { name: "p99", cls: "s2", fill: "f2", cssVar: "--series-2", values: s.p99, fmt: fmtMs },
+        { name: "max", cls: "s3", fill: "f3", cssVar: "--series-3", values: s.max, fmt: fmtMs }] });
+    var failures = s.fail.reduce(function (a, b) { return a + b; }, 0);
+    if (failures > 0) {
+      drawChart({ host: errs, title: "Failed operations (" + fmtInt(failures) + ")", fmt: fmtInt, bars: true, integer: true,
+        series: [{ name: "failed", cls: "", fill: "err", cssVar: "--critical", values: s.fail, fmt: fmtInt }] });
+    } else {
+      errs.textContent = "";
+      errs.appendChild(el("div", { "class": "title" }, "Failed operations"));
+      errs.appendChild(statusCell(true, "None for this operation"));
+    }
+    table(document.getElementById("window-table"),
+      ["Window", "Operations", "Per sec", "Failed", "Skipped", "p50 ms", "p99 ms", "Max ms"],
+      s.n.map(function (n, i) {
+        return [fmtClock(i * W) + " to " + fmtClock(i * W + windowLen(i)), fmtInt(n), fmtRate(perSec[i]), fmtInt(s.fail[i]),
+          fmtInt(s.skip[i]), fmtMs(s.p50[i]), fmtMs(s.p99[i]), fmtMs(s.max[i])];
+      }), [false, true, true, true, true, true, true, true]);
+  }
+
+  opSel.addEventListener("change", function () {
+    state.op = opSel.value;
+    if (!state.chosen) { setScale(wantsLog(state.op), false); return; }
+    render();
+  });
+  function setScale(log, chosen) {
+    state.log = log;
+    if (chosen) state.chosen = true;
+    document.getElementById("scale-log").setAttribute("aria-pressed", String(log));
+    document.getElementById("scale-linear").setAttribute("aria-pressed", String(!log));
+    render();
+  }
+  document.getElementById("scale-linear").addEventListener("click", function () { setScale(false, true); });
+  document.getElementById("scale-log").addEventListener("click", function () { setScale(true, true); });
+  var resizeTimer;
+  window.addEventListener("resize", function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+  if (window.matchMedia) {
+    var mq = window.matchMedia("(prefers-color-scheme: dark)");
+    if (mq.addEventListener) mq.addEventListener("change", render);
+  }
+  setScale(wantsLog(state.op), false);
+
+  document.getElementById("footer").textContent = "Written by Stampede from the run folder "
+    + (RUN.results_dir ? RUN.results_dir.split("/").pop() : "") + ". The folder also holds operations.csv.gz (every operation),"
+    + " telemetry.jsonl, events.csv, summary.json and the logs.";
+})();
+</script>
+</body>
+</html>

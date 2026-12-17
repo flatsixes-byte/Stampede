@@ -65,6 +65,12 @@ public final class StressTestMain {
           case "-props": propertiesFile = args[++i]; break;
           case "-l": loops = Integer.parseInt(args[++i]); break;
           case "-list": list = true; break;
+          case "-compare":
+            return org.stressframework.results.RunCompare.main(
+                java.util.Arrays.asList(args).subList(i + 1, args.length), System.out);
+          case "-report":
+            return org.stressframework.results.RunReport.main(
+                java.util.Arrays.asList(args).subList(i + 1, args.length), System.out);
           case "-h":
           case "-help":
           case "--help":
@@ -157,6 +163,10 @@ public final class StressTestMain {
     System.out.println("  -props properties.xml      framework properties (e.g. stress.extension.N)");
     System.out.println("  -l numberOfLoops           repeat -t tests (default 1)");
     System.out.println("  -list                      list registered test types");
+    System.out.println("  -compare [runA] runB       compare two run folders (or runB with the previous run");
+    System.out.println("                             of the same config); exit code 3 on a regression;");
+    System.out.println("                             options -threshold pct (default 10), -min-ms ms (0.5)");
+    System.out.println("  -report runFolder ...      rebuild report.html for a run folder");
     System.out.println("  -h                         print this help");
   }
 }

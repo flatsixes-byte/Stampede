@@ -28,6 +28,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -71,6 +72,7 @@ public final class RunResults {
   private final PrintStream originalErr = System.err;
   private final OutputStream console;
   private volatile Supplier<Map<String, String>> extraSummary = Collections::emptyMap;
+  private volatile List<Slo.SloResult> sloResults;
   private boolean closed;
 
   private RunResults(Path dir, String name, boolean logOperations) throws IOException {
@@ -147,6 +149,11 @@ public final class RunResults {
     synchronized (runInfo) {
       return new LinkedHashMap<>(runInfo);
     }
+  }
+
+  /** The SLO results, written to summary.json (and shown in the report). */
+  public void setSloResults(List<Slo.SloResult> results) {
+    sloResults = results;
   }
 
   /** Extra figures for summary.json, e.g. the stall watchdog's counts. */
@@ -296,6 +303,14 @@ public final class RunResults {
     if (operations != null) {
       json.append(",\n  \"operations_logged\": ").append(operations.getWritten());
     }
+    List<Slo.SloResult> slo = sloResults;
+    if (slo != null && !slo.isEmpty()) {
+      json.append(",\n  \"slo_passed\": ").append(Slo.allPassed(slo)).append(",\n  \"slos\": [");
+      for (int i = 0; i < slo.size(); i++) {
+        json.append(i == 0 ? "\n    " : ",\n    ").append(jsonObject(slo.get(i).toMap()));
+      }
+      json.append("\n  ]");
+    }
     json.append(",\n  \"operations\": [\n").append(ops).append("\n  ]\n}\n");
     writeAtomically("summary.csv", csv.toString());
     writeAtomically("summary.json", json.toString());
@@ -353,6 +368,11 @@ public final class RunResults {
       console.close();
     } catch (IOException ignored) {
       // nothing more to do
+    }
+    try {
+      originalOut.println("report (open in a browser): " + RunReport.write(dir).toAbsolutePath().toUri());
+    } catch (IOException | RuntimeException e) {
+      originalErr.println("writing report.html failed: " + e);
     }
     synchronized (RunResults.class) {
       if (current == this) {
