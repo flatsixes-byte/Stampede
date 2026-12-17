@@ -1,7 +1,7 @@
 <!-- Create, read + verify, update, read + verify, delete, verify gone - every iteration. -->
 <stresstest>
   <testtype>CRUDTester</testtype>
-  <adapter>memory</adapter>               <!-- e.g. mongodb once that adapter exists -->
+  <adapter>memory</adapter>               <!-- or mongodb: see config/samples/mongodb/ -->
   <connection>
     <database>shop</database>
     <!-- <uri>mongodb://localhost:27017</uri> <username>...</username> <password>${DB_PASSWORD}</password> -->
@@ -27,4 +27,5 @@
     <field name="address.city" type="string">${__CITY__}</field>
     <field name="ordered"      type="timestamp">${__ORDER_DATE__}</field>
   </record>
+  <query-generation/>                    <!-- optional: a generated query must find each record -->
 </stresstest>

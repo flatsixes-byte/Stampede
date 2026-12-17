@@ -9,4 +9,5 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 Third-party dependencies (fetched by Maven, not bundled in source):
   - Quartz Scheduler 2.3.2 - Apache License 2.0
   - SLF4J 1.7.36            - MIT License
+  - MongoDB Java Driver     - Apache License 2.0
   - JUnit 5 (tests only)    - Eclipse Public License 2.0

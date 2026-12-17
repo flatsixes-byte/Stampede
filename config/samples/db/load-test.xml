@@ -1,7 +1,7 @@
 <!-- Bulk load: each iteration inserts one batch of generated orders. -->
 <stresstest>
   <testtype perf="true">LoadTester</testtype>
-  <adapter>memory</adapter>               <!-- e.g. mongodb once that adapter exists -->
+  <adapter>memory</adapter>               <!-- or mongodb: see config/samples/mongodb/ -->
   <connection>
     <database>shop</database>
     <!-- <uri>mongodb://localhost:27017</uri> <username>...</username> <password>${DB_PASSWORD}</password> -->
@@ -25,4 +25,8 @@
     <field name="address.city" type="string">${__CITY__}</field>
     <field name="ordered"      type="timestamp">${__ORDER_DATE__}</field>
   </record>
+  <query-generation>                     <!-- optional: generate checked queries from what was loaded -->
+    <count>15</count>
+    <output>${STRESS_HOME}/target/db-generated-queries.xml</output>
+  </query-generation>
 </stresstest>

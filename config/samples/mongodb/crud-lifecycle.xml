@@ -1,0 +1,32 @@
+<!--
+  Create, read, update (findOneAndUpdate, checking the returned document),
+  read, generated query (must find the record), delete, confirm gone.
+-->
+<stresstest>
+  <testtype>MongoCRUDTester</testtype>
+  <target>orders</target>
+  <iterations>300</iterations>
+  <logoption>failures</logoption>
+  <logfilename>auto</logfilename>
+  <operation-name>mongo-crud</operation-name>
+  <parameters>
+    <param name="field-config">${STRESS_HOME}/config/samples/db/fields.xml</param>
+    <param name="mode">lifecycle</param>
+    <param name="create-style">insert</param>          <!-- insert | upsert -->
+    <param name="update-style">find-and-modify</param> <!-- set | inc | replace | find-and-modify -->
+    <param name="delete-style">delete</param>          <!-- delete | find-and-delete -->
+    <param name="causal-consistency">true</param>      <!-- read your own writes, even from secondaries -->
+    <!-- <param name="transactions">true</param>  needs a replica set -->
+    <!-- <param name="read-preference">secondaryPreferred</param> -->
+  </parameters>
+  <record>
+    <field name="_id"          type="long"      key="true">${SEQ}</field>
+    <field name="customer"     type="string">${__NAME__}</field>
+    <field name="email"        type="string">${__EMAIL__}</field>
+    <field name="qty"          type="int"       update="true">${__QUANTITY__}</field>
+    <field name="status"       type="string"    update="true">${__STATUS__}</field>
+    <field name="address.city" type="string">${__CITY__}</field>
+    <field name="ordered"      type="timestamp">${__ORDER_DATE__}</field>
+  </record>
+  <query-generation/>                            <!-- add the query step; all kinds -->
+</stresstest>

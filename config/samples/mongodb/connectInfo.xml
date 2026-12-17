@@ -1,0 +1,17 @@
+<!--
+  Where MongoDB is, for every sample in this directory (stress config:
+  <connect-location>; single tests: -c config/samples/mongodb/connectInfo.xml).
+  uri, database, username and password are connection settings; any other
+  element is a MongoDB adapter option (see the README's MongoDB section).
+-->
+<connectinfo>
+  <server type="primary">
+    <uri>mongodb://localhost:27017</uri>     <!-- Atlas: mongodb+srv://cluster0.xxxxx.mongodb.net -->
+    <database>stampede_shop</database>
+    <!-- <username>stampede</username> <password>${MONGODB_PASSWORD}</password> -->
+    <server-selection-timeout>5000</server-selection-timeout>
+    <max-pool-size>50</max-pool-size>
+    <!-- <write-concern>majority</write-concern> -->
+    <!-- single-node replica set (needed for transactions): <direct-connection>true</direct-connection> -->
+  </server>
+</connectinfo>

@@ -1,1 +1,2 @@
 org.stressframework.db.memory.InMemoryAdapter
+org.stressframework.db.mongodb.MongoDbAdapter

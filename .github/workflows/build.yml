@@ -26,3 +26,32 @@ jobs:
           cache: maven
       - name: Build and test
         run: mvn -B -ntp verify
+
+  mongodb:
+    runs-on: ubuntu-latest
+    name: MongoDB ${{ matrix.mongodb }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mongodb: ['7.0', '8.0']
+    services:
+      mongodb:
+        image: mongo:${{ matrix.mongodb }}
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping: 1}).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      STAMPEDE_MONGODB_URI: mongodb://localhost:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build and test against MongoDB
+        run: mvn -B -ntp verify
+      - name: Run the MongoDB sample stress test
+        run: timeout 900 ./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml

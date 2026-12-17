@@ -1,7 +1,7 @@
 <!-- Prepares the target once, before the load starts (stress config: setup-locations). -->
 <stresstest>
   <testtype>SetupTester</testtype>
-  <adapter>memory</adapter>               <!-- e.g. mongodb once that adapter exists -->
+  <adapter>memory</adapter>               <!-- or mongodb: see config/samples/mongodb/ -->
   <connection>
     <database>shop</database>
     <!-- <uri>mongodb://localhost:27017</uri> <username>...</username> <password>${DB_PASSWORD}</password> -->

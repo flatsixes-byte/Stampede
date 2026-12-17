@@ -101,6 +101,17 @@ public abstract class IterativeStressTester extends StressTester {
     return e.toString();
   }
 
+  private volatile boolean workDone;
+
+  /**
+   * Ends the run when there is no more work (for example, every file has
+   * been loaded). Call it from {@link #runIteration}; that iteration is not
+   * counted or recorded.
+   */
+  protected void endOfWork() {
+    workDone = true;
+  }
+
   @Override
   public void runTest() throws Exception {
     initTelemetry();
@@ -143,6 +154,9 @@ public abstract class IterativeStressTester extends StressTester {
           } catch (Exception e) {
             ok = false;
             entry.setInfo(e.toString());
+          }
+          if (workDone) {
+            break outer;
           }
           entry.stopTimer();
           entry.setPassFail(ok);

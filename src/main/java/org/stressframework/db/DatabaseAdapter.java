@@ -15,6 +15,8 @@ package org.stressframework.db;
 import java.util.List;
 import java.util.Map;
 
+import org.stressframework.db.querygen.QueryDialect;
+
 /**
  * The database-specific part of database testing. The generic testers
  * ({@link LoadTester}, {@link CRUDTester}, {@link QueryTester},
@@ -96,6 +98,19 @@ public interface DatabaseAdapter extends AutoCloseable {
     throw new UnsupportedOperationException(getName() + " adapter does not support commands");
   }
 
+  /**
+   * Up to {@code max} records from the target, chosen at random where the
+   * database supports it. Used to generate queries from existing data.
+   */
+  default List<Map<String, Object>> sample(Target target, int max) throws Exception {
+    throw new UnsupportedOperationException(getName() + " adapter cannot sample records");
+  }
+
+  /** How to write generated queries in this adapter's language; null if it cannot. */
+  default QueryDialect queryDialect() {
+    return null;
+  }
+
   /** Maps a failure to an {@link ErrorCategory}; override for driver-specific exceptions. */
   default ErrorCategory classify(Throwable t) {
     return ErrorCategory.classifyGeneric(t);
@@ -103,6 +118,29 @@ public interface DatabaseAdapter extends AutoCloseable {
 
   /** True if one instance may be used by several threads at once (enables shared connections). */
   default boolean isThreadSafe() {
+    return false;
+  }
+
+  /**
+   * The connection mode testers use when the test file sets none. Drivers
+   * whose client pools connections for many threads should prefer
+   * {@link ConnectionMode#SHARED}.
+   */
+  default ConnectionMode preferredConnectionMode() {
+    return ConnectionMode.PER_THREAD;
+  }
+
+  /** The key field when the test file sets none, or null for {@link Target#DEFAULT_KEY}. */
+  default String defaultKeyField() {
+    return null;
+  }
+
+  /**
+   * True if the driver recovers from connection failures by itself (for
+   * example by re-discovering servers and rebuilding its pool), so testers
+   * should not close and reopen the connection after one.
+   */
+  default boolean reconnectsAutomatically() {
     return false;
   }
 
