@@ -1,5 +1,8 @@
 # Stampede
 
+[![build](https://github.com/flatsixes-byte/Stampede/actions/workflows/build.yml/badge.svg)](https://github.com/flatsixes-byte/Stampede/actions/workflows/build.yml)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+
 *Many users. One system. Find the breaking point.*
 
 Stampede is a general-purpose, multi-threaded stress and performance test
