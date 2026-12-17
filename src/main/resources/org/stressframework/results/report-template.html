@@ -193,13 +193,18 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
   EVENTS.forEach(function (e) { if (e.event === "WARM-UP END") WARM_UP = e.t; });
   // the warm-up is shaded instead of marked
   var MARKED = EVENTS.filter(function (e) { return e.event !== "WARM-UP END"; });
+  // a stage's or control command's detail starts with its short label:
+  // "500/s | mongo-mix stage 2 of 5: ..." or "maxusers 12 | from control page 127.0.0.1"
+  function labelled(e) { return (e.event === "STAGE" || e.event === "CONTROL") && e.detail && e.detail.indexOf(" | ") >= 0; }
   function eventLabel(e) {
-    // a stage's detail starts with its short label: "500/s | mongo-mix stage 2 of 5: ..."
-    if (e.event === "STAGE" && e.detail) return e.detail.split(" | ")[0];
-    return e.event;
+    if (!labelled(e)) return e.event;
+    var l = e.detail.split(" | ")[0];
+    return l.length > 24 ? l.slice(0, 23) + "…" : l;
   }
   function eventText(e) {
-    return e.event === "STAGE" && e.detail && e.detail.indexOf(" | ") >= 0 ? e.detail.split(" | ")[1] : e.detail;
+    if (!labelled(e)) return e.detail;
+    var parts = e.detail.split(" | ");
+    return e.event === "STAGE" ? parts[1] : parts[0] + " (" + parts[1] + ")";
   }
 
   // ---------------------------------------------------------------- helpers
@@ -529,7 +534,7 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
       });
       MARKED.forEach(function (e) {
         if (e.t >= i * W && e.t < i * W + windowLen(i)) {
-          tip.appendChild(el("div", { "class": "t" }, e.event === "STAGE" ? eventText(e) + " at " + fmtClock(e.t)
+          tip.appendChild(el("div", { "class": "t" }, labelled(e) ? eventText(e) + " at " + fmtClock(e.t)
             : e.event + (e.thread ? " thread " + e.thread : "") + " at " + fmtClock(e.t)));
         }
       });
