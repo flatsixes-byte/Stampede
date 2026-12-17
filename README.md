@@ -334,7 +334,7 @@ documents and dotted names are nested fields.
   | Aggregation | `[{"$match": {...}}, {"$group": {"_id": "$address.city", "n": {"$sum": 1}}}]` |
 
   Every result is read from the cursor, so the full cost of the query is measured.
-* **Setup commands:** `ping`, `create`, `drop`, `clear`, `count`, `drop-database`, `index {"field": 1}`, `unique-index {...}`, `drop-indexes` and `command {...}` (any database command).
+* **Setup commands:** `ping` (logs the round-trip time), `create`, `drop`, `clear`, `count`, `drop-database`, `index {"field": 1}`, `unique-index {...}`, `drop-indexes`, `command {...}` (any database command), and the Atlas Search commands below.
 * **Errors:** driver exceptions and server codes map to the categories (E11000 is `DUPLICATE_KEY`, WriteConflict is `CONFLICT`, server selection and socket timeouts are `TIMEOUT`, and so on).
 * **Testing against a server:** `STAMPEDE_MONGODB_URI=mongodb://localhost:27017 mvn verify` also runs the adapter contract tests and the MongoDB tester tests against that server, in the databases `stampede_contract` and `stampede_testers`. CI does this against MongoDB 7.0 and 8.0.
 
@@ -347,6 +347,31 @@ documents and dotted names are nested fields.
 * **Replica sets:** connecting to one member makes the driver connect to the hostnames in the replica set's own configuration. If those don't resolve from the test machine (Docker, or a single-node replica set), use `direct-connection` (or `?directConnection=true`). `replica-set` requires a set name.
 * **TLS:** `tls`, `tls-ca-file` (a PEM file with a private or self-signed CA), `tls-keystore` and `tls-keystore-password` (a PKCS#12 client certificate for X.509), and `tls-allow-invalid-hostnames`. `mongodb+srv://` turns TLS on by itself.
 * Other options: `max-idle-ms`, `compressors` (`zlib`), `app-name` (shows in the server logs).
+
+#### Local MongoDB or Atlas
+
+The same tests run against either. Only the connection file changes:
+
+```bash
+# local (config/samples/mongodb/connectInfo.xml: mongodb://localhost:27017)
+./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml
+
+# Atlas: credentials come from environment variables, never from a file
+export ATLAS_URI='mongodb+srv://cluster0.abcde.mongodb.net' ATLAS_USER=stampede ATLAS_PASSWORD='...'
+./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml -c config/samples/mongodb/connectInfo-atlas.xml
+```
+
+What's different about Atlas:
+
+* **Network Access.** Atlas only accepts connections from IP addresses on the project's access list. A machine that isn't listed just times out. The adapter recognizes Atlas (`mongodb+srv://` or `*.mongodb.net`) and points at the likely cause when a connection fails: the access list, a paused cluster or SRV DNS. For a local server it suggests checking that `mongod` is running.
+* **Database users** are created under Database Access and are separate from your Atlas login. The samples need a user with "Read and write to any database", because they drop and recreate `stampede_shop`.
+* **Credentials** in `connectInfo-atlas.xml` are `${ATLAS_URI}`, `${ATLAS_USER}` and `${ATLAS_PASSWORD}`. A variable that isn't set is reported by name, rather than turning into a confusing authentication error.
+* **Tiers.** Free (M0) and Flex clusters cap connections (M0: 500) and throttle throughput, so tests against them measure the tier's limits. Use a dedicated cluster (M10 or larger) for performance numbers, and keep the number of clients times `max-pool-size` under the tier's connection limit.
+* **Latency.** Every time includes the network round trip; the setup `ping` command logs it. To measure the database rather than the internet, run the test machine in the cluster's cloud region.
+* **TLS and SRV** come with `mongodb+srv://` and need no settings. The Atlas sample allows 15 seconds for server selection, to cover DNS and the TLS handshake.
+* **Elections and maintenance.** Atlas restarts nodes for maintenance and upgrades. The driver retries writes and reads and finds the new primary itself, so these appear as brief latency spikes rather than failures.
+* **Atlas Search and Vector Search** are Atlas-only. They also work with a local Atlas deployment from the Atlas CLI, but not with the community server. Setup commands are `search-index name {definition}`, `vector-index name {definition}`, `wait-search-index name [seconds]` and `drop-search-index name`. Indexes build in the background, so the setup waits until they can be queried. Queries are ordinary pipelines starting with `$search`, `$searchMeta` or `$vectorSearch`. See `search-setup.xml`, `query-search.xml` and `atlas-search-config.xml`.
+* **CI:** the optional `MongoDB Atlas` job runs every test against a cluster when the repository secret `STAMPEDE_ATLAS_URI` (a full `mongodb+srv://user:password@...` URI) is set. It never runs for pull requests. Use a throwaway test cluster, because GitHub's runners have changing IP addresses and need to be allowed in.
 
 #### MongoDB testers
 

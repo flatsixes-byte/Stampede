@@ -47,6 +47,8 @@ import com.mongodb.client.model.Aggregates;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.model.InsertManyOptions;
+import com.mongodb.client.model.SearchIndexModel;
+import com.mongodb.client.model.SearchIndexType;
 import com.mongodb.client.model.Updates;
 import com.mongodb.client.result.InsertManyResult;
 import org.bson.Document;
@@ -60,6 +62,7 @@ import javax.net.ssl.TrustManagerFactory;
 import org.stressframework.db.ConnectionMode;
 import org.stressframework.db.DatabaseAdapter;
 import org.stressframework.db.DatabaseConnectionInfo;
+import org.stressframework.db.DatabaseException;
 import org.stressframework.db.ErrorCategory;
 import org.stressframework.db.Target;
 import org.stressframework.db.querygen.QueryDialect;
@@ -154,7 +157,7 @@ public class MongoDbAdapter implements DatabaseAdapter {
   }
 
   @Override
-  public void open(DatabaseConnectionInfo info) {
+  public void open(DatabaseConnectionInfo info) throws DatabaseException {
     MongoClientSettings settings = settings(info);
     client = MongoClients.create(settings);
     database = client.getDatabase(databaseName(info));
@@ -163,13 +166,45 @@ public class MongoDbAdapter implements DatabaseAdapter {
         database.runCommand(new Document("ping", 1));
       } catch (RuntimeException e) {
         close();
-        throw e;
+        ErrorCategory category = MongoErrors.classify(e);
+        throw new DatabaseException(category, "cannot connect to " + info + ": " + e.getMessage()
+            + connectionHint(info, category), e);
       }
+    }
+  }
+
+  /** True for MongoDB Atlas (an SRV connection string or a *.mongodb.net host). */
+  static boolean isAtlas(DatabaseConnectionInfo info) {
+    String where = info.getUri() != null ? info.getUri() : String.join(",", info.getHosts());
+    return where.startsWith("mongodb+srv://") || where.contains(".mongodb.net");
+  }
+
+  /** What to check when a connection fails, for a local server or for Atlas. */
+  static String connectionHint(DatabaseConnectionInfo info, ErrorCategory category) {
+    boolean atlas = isAtlas(info);
+    switch (category) {
+      case TIMEOUT:
+      case CONNECTION:
+        return atlas
+            ? " - for Atlas, check that this machine's public IP address is on the project's Network Access list,"
+                + " that the cluster is not paused, and that DNS can resolve SRV records (mongodb+srv)"
+            : " - check that mongod is running and listening there (brew services list; brew services start"
+                + " mongodb-community), and for a replica set member try the direct-connection option";
+      case AUTHENTICATION:
+        return atlas
+            ? " - for Atlas, use a database user from Database Access (not your Atlas login),"
+                + " and check its password and roles"
+            : " - check the username, password and auth-source (the database the user was created in)";
+      default:
+        return "";
     }
   }
 
   /** The client settings for a connection; package-private for tests. */
   static MongoClientSettings settings(DatabaseConnectionInfo info) {
+    requireResolved("uri", info.getUri());
+    requireResolved("username", info.getUsername());
+    requireResolved("password", info.getPassword());
     MongoClientSettings.Builder b = MongoClientSettings.builder();
     if (info.getUri() != null) {
       b.applyConnectionString(new ConnectionString(info.getUri()));
@@ -289,6 +324,17 @@ public class MongoDbAdapter implements DatabaseAdapter {
       b.retryReads(XmlUtils.parseBoolean(info.getOption("retry-reads"), true));
     }
     return b.build();
+  }
+
+  /** Fails clearly when a ${VARIABLE} was left in a setting because the variable is not set. */
+  private static void requireResolved(String setting, String value) {
+    if (value != null) {
+      java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\$\\{([^}]+)}").matcher(value);
+      if (m.find()) {
+        throw new IllegalArgumentException("the " + setting + " uses ${" + m.group(1) + "}, but no environment"
+            + " variable or system property " + m.group(1) + " is set");
+      }
+    }
   }
 
   /** {@code host}, {@code host:port}, {@code [ipv6]} or {@code [ipv6]:port}. */
@@ -532,9 +578,11 @@ public class MongoDbAdapter implements DatabaseAdapter {
     String verb = (space < 0 ? text : text.substring(0, space)).toLowerCase(Locale.ROOT);
     String arg = space < 0 ? "" : text.substring(space + 1).trim();
     switch (verb) {
-      case "ping":
+      case "ping": {
+        long start = System.nanoTime();
         database().runCommand(new Document("ping", 1)); // throws, so a failed setup stops here
-        return "ping ok";
+        return String.format("ping ok (round trip %.1f ms)", (System.nanoTime() - start) / 1e6);
+      }
       case "drop-database":
         database().drop();
         keyIndexed.clear();
@@ -580,10 +628,68 @@ public class MongoDbAdapter implements DatabaseAdapter {
         raw.dropIndexes();
         keyIndexed.remove(target.getName());
         return "dropped indexes on " + target.getName();
+      case "search-index":
+      case "vector-index": {
+        String[] nameAndJson = nameAndRest(arg, command);
+        SearchIndexType type = verb.equals("vector-index") ? SearchIndexType.vectorSearch() : SearchIndexType.search();
+        raw.createSearchIndexes(java.util.Collections.singletonList(
+            new SearchIndexModel(nameAndJson[0], parseJson(nameAndJson[1], command), type)));
+        return "creating " + (verb.equals("vector-index") ? "vector" : "search") + " index " + nameAndJson[0]
+            + " on " + target.getName() + " (builds in the background; use wait-search-index)";
+      }
+      case "wait-search-index": {
+        String[] parts = arg.split("\\s+");
+        if (arg.isEmpty()) {
+          throw new IllegalArgumentException("wait-search-index needs an index name");
+        }
+        int seconds = parts.length > 1 ? Integer.parseInt(parts[1]) : 300;
+        return waitForSearchIndex(raw, parts[0], seconds);
+      }
+      case "drop-search-index":
+        if (arg.isEmpty()) {
+          throw new IllegalArgumentException("drop-search-index needs an index name");
+        }
+        raw.dropSearchIndex(arg);
+        return "dropping search index " + arg + " on " + target.getName();
       default:
         throw new IllegalArgumentException("unknown command '" + command + "' (MongoDB adapter supports create, drop,"
-            + " clear, count, drop-database, index {json}, unique-index {json}, drop-indexes, ping, command {json})");
+            + " clear, count, drop-database, index {json}, unique-index {json}, drop-indexes, ping, command {json},"
+            + " search-index name {json}, vector-index name {json}, wait-search-index name [seconds],"
+            + " drop-search-index name)");
     }
+  }
+
+  /** Waits until an Atlas Search or Vector Search index can be queried. */
+  private static String waitForSearchIndex(MongoCollection<Document> c, String name, int seconds) {
+    long deadline = System.currentTimeMillis() + seconds * 1000L;
+    String status = "not found";
+    while (System.currentTimeMillis() < deadline) {
+      Document index = c.listSearchIndexes().name(name).first();
+      if (index != null) {
+        status = String.valueOf(index.get("status"));
+        if (Boolean.TRUE.equals(index.getBoolean("queryable"))) {
+          return "search index " + name + " is ready (" + status + ")";
+        }
+        if ("FAILED".equals(status)) {
+          throw new IllegalStateException("search index " + name + " failed to build: " + index.toJson());
+        }
+      }
+      try {
+        Thread.sleep(2000);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("interrupted waiting for search index " + name, e);
+      }
+    }
+    throw new IllegalStateException("search index " + name + " was not ready after " + seconds + "s (status " + status + ")");
+  }
+
+  private static String[] nameAndRest(String arg, String command) {
+    int space = arg.indexOf(' ');
+    if (space < 0) {
+      throw new IllegalArgumentException("command '" + command + "' needs an index name and a JSON definition");
+    }
+    return new String[] {arg.substring(0, space), arg.substring(space + 1).trim()};
   }
 
   private static Document parseJson(String json, String command) {

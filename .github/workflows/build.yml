@@ -55,3 +55,35 @@ jobs:
         run: mvn -B -ntp verify
       - name: Run the MongoDB sample stress test
         run: timeout 900 ./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml
+
+  # Optional: the same tests against a MongoDB Atlas cluster. Runs only when
+  # the repository secret STAMPEDE_ATLAS_URI is set (a full mongodb+srv URI
+  # with a database user), and never for pull requests, so forks cannot
+  # reach the secret. Use a throwaway test cluster: GitHub's runners have
+  # changing IP addresses, so its Network Access list must allow them.
+  atlas:
+    name: MongoDB Atlas
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      STAMPEDE_MONGODB_URI: ${{ secrets.STAMPEDE_ATLAS_URI }}
+    steps:
+      - name: Check for Atlas credentials
+        id: atlas
+        run: |
+          if [ -n "$STAMPEDE_MONGODB_URI" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No STAMPEDE_ATLAS_URI secret, so the Atlas tests are skipped."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.atlas.outputs.enabled == 'true'
+      - uses: actions/setup-java@v4
+        if: steps.atlas.outputs.enabled == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build and test against Atlas
+        if: steps.atlas.outputs.enabled == 'true'
+        run: mvn -B -ntp verify
