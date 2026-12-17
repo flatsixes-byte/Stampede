@@ -8,7 +8,10 @@
   Before running:
    * Network Access: add this machine's public IP address to the project's IP access list.
    * Database Access: create a database user (not your Atlas login) with
-     "Read and write to any database" - the samples drop and recreate stampede_shop.
+     readWriteAnyDatabase plus dbAdmin on stampede_shop (and on
+     stampede_testers and stampede_contract for the server tests). The
+     samples drop and recreate their database, which readWrite alone cannot
+     do on Atlas. See the README's "Local MongoDB or Atlas" section.
    * Free (M0) and Flex clusters cap connections and throttle throughput, so
      they measure the tier's limits; use a dedicated cluster (M10+) for real
      performance numbers, and keep max-pool-size x clients under the tier's

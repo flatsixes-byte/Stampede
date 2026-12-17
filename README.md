@@ -372,7 +372,14 @@ Add `--build` after changing the code, to rebuild the jar first. Both scripts ru
 What's different about Atlas:
 
 * **Network Access.** Atlas only accepts connections from IP addresses on the project's access list. A machine that isn't listed just times out. The adapter recognizes Atlas (`mongodb+srv://` or `*.mongodb.net`) and points at the likely cause when a connection fails: the access list, a paused cluster or SRV DNS. For a local server it suggests checking that `mongod` is running.
-* **Database users** are created under Database Access and are separate from your Atlas login. The samples need a user with "Read and write to any database", because they drop and recreate `stampede_shop`.
+* **Database users** are created under Database Access and are separate from your Atlas login. On Atlas, "Read and write to any database" can't drop a database, and the samples and the server tests drop theirs to start fresh. So also give the user `dbAdmin` on the Stampede databases. That's narrower than making it an Atlas admin:
+
+  ```bash
+  atlas dbusers create readWriteAnyDatabase,dbAdmin@stampede_shop,dbAdmin@stampede_testers,dbAdmin@stampede_contract \
+    --username stampede --password "$ATLAS_PASSWORD"
+  ```
+
+  In the Atlas UI, add the same roles under Database Access → Edit → Specific Privileges.
 * **Credentials** in `connectInfo-atlas.xml` are `${ATLAS_URI}`, `${ATLAS_USER}` and `${ATLAS_PASSWORD}`. A variable that isn't set is reported by name, rather than turning into a confusing authentication error.
 * **Tiers.** Free (M0) and Flex clusters cap connections (M0: 500) and throttle throughput, so tests against them measure the tier's limits. Use a dedicated cluster (M10 or larger) for performance numbers, and keep the number of clients times `max-pool-size` under the tier's connection limit.
 * **Latency.** Every time includes the network round trip; the setup `ping` command logs it. To measure the database rather than the internet, run the test machine in the cluster's cloud region.
