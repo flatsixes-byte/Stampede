@@ -21,6 +21,7 @@ import org.w3c.dom.Element;
 
 import org.stressframework.command.CommandProcessor;
 import org.stressframework.core.StallWatchdog;
+import org.stressframework.results.Slo;
 import org.stressframework.telemetry.TelemetryServer;
 import org.stressframework.telemetry.TelemetryWatcher;
 import org.stressframework.util.PathExpander;
@@ -53,6 +54,9 @@ import org.stressframework.util.XmlUtils;
  *   &lt;max-abandoned&gt;10&lt;/max-abandoned&gt; &lt;!-- optional cap on stuck abandoned threads --&gt;
  *   &lt;results-dir&gt;${STRESS_HOME}/results&lt;/results-dir&gt;  &lt;!-- a folder per run is made here --&gt;
  *   &lt;operations-log&gt;true&lt;/operations-log&gt;  &lt;!-- every operation to operations.csv.gz --&gt;
+ *   &lt;slos&gt;                              &lt;!-- pass/fail limits checked at the end (exit code 3) --&gt;
+ *     &lt;slo operation="mongo-mix" p99-ms="10" error-rate="0.1%"/&gt;
+ *   &lt;/slos&gt;
  *   &lt;stress-tests&gt;
  *     &lt;test-location&gt;tests/load.xml&lt;/test-location&gt;
  *   &lt;/stress-tests&gt;
@@ -89,6 +93,7 @@ public class StressConfig {
   private String sourceFile;
   private String resultsDir;
   private boolean operationsLog = true;
+  private final List<Slo> slos = new ArrayList<>();
 
   public StressConfig() {
   }
@@ -128,6 +133,11 @@ public class StressConfig {
       case "max-abandoned": maxAbandoned = XmlUtils.parseInt(text, 0); break;
       case "results-dir": resultsDir = XmlUtils.isBlank(text) ? null : PathExpander.expand(text); break;
       case "operations-log": operationsLog = XmlUtils.parseBoolean(text, true); break;
+      case "slos":
+        for (Element slo : XmlUtils.childElements(e)) {
+          slos.add(Slo.fromElement(slo));
+        }
+        break;
       default:
         System.out.println("StressConfig: ignoring unknown element <" + e.getTagName() + ">");
     }
@@ -197,6 +207,9 @@ public class StressConfig {
   /** How long a stalled thread gets to return before it is abandoned, in ms. */
   public long getAbandonAfterMillis() { return abandonAfterMillis; }
   public void setAbandonAfterMillis(long v) { abandonAfterMillis = v; }
+
+  /** Pass/fail limits checked at the end of the run ({@code <slos>}). */
+  public List<Slo> getSlos() { return slos; }
 
   /** The file this config was loaded from, or null. */
   public String getSourceFile() { return sourceFile; }

@@ -41,6 +41,8 @@ java -jar target/stampede-1.0-SNAPSHOT.jar -list           # list registered tes
 | `-props file` | properties XML overriding `StressTestDefaults.xml` |
 | `-l n` | loops per test file, with `-t` |
 | `-list` | list the registered test types |
+| `-compare [runA] runB` | compare two run folders, or `runB` with the previous run of the same config. See [Comparing runs](#comparing-runs) |
+| `-report runFolder...` | rebuild a run folder's `report.html`. See [The run report](#the-run-report) |
 
 ## Concepts
 
@@ -165,6 +167,7 @@ Scheduled tests add a trigger:
 | `schedule-tests/test-location` | | Quartz-scheduled tests |
 | `results-dir` | `$STRESS_HOME/results` | where each run's folder is made. See [Run results](#run-results-for-analysis) |
 | `operations-log` | true | write every operation to the run's `operations.csv.gz` |
+| `slos` | none | pass/fail limits checked at the end of the run. See [SLOs](#passfail-limits-slos) |
 | `results-logfile` | `results.log` in the run folder | a fixed results log instead (`auto` in a test file refers to this); an existing file is renamed with its date first, never appended to |
 | `telemetry-port` | 26667 | `-1` disables, `0` picks any free port |
 | `cmd-port` | 26666 | control port |
@@ -213,6 +216,7 @@ results/2026-12-17_12-23-05_mongo-soak-config/
   summary.json        the same, plus the run's settings and stall counts
   results.log         the human-readable results log
   console.log         everything printed to the console
+  report.html         a page with charts of the run, to open or publish
 ```
 
 The folder is printed at the start and end of the run, and `results/` is
@@ -250,6 +254,92 @@ WHERE operation = 'mongo-mix' GROUP BY minute ORDER BY minute;
 ```
 
 or with pandas: `pd.read_csv("results/.../operations.csv.gz", parse_dates=["time"])`.
+
+### Pass/fail limits (SLOs)
+
+A stress config can set limits that the run must meet:
+
+```xml
+<slos>
+  <slo operation="mongo-mix" p99-ms="10" error-rate="0.1%"/>
+  <slo operation="mongo-crud.*" p99.9-ms="50"/>
+  <slo operation="mongo-load" min-throughput="5"/>
+</slos>
+```
+
+They are checked against the final statistics when the run ends. Each
+result is printed, logged and saved in `summary.json` and `report.html`,
+and if any limit is missed the run exits with code **3** (instead of 0), so
+a CI job or a nightly soak fails on its own:
+
+```
+SLO FAILED: 3 of 4 limits met
+  PASS mongo-mix p99-ms 4.21 ms (limit 10 ms)
+  PASS mongo-mix error-rate 0% (limit 0.1%)
+  FAIL mongo-crud.query-in p99.9-ms 61.3 ms (limit 50 ms)
+  ...
+```
+
+| Limit | Meaning |
+|---|---|
+| `p50-ms`, `p90-ms`, `p95-ms`, `p99-ms`, `p99.9-ms`, `max-ms`, `mean-ms` | at most this many milliseconds. Response times for rate-paced operations, service times otherwise (as in the statistics) |
+| `error-rate` | failures / operations at most: `0.1%` or `0.001` |
+| `max-failures` | at most this many failures |
+| `min-throughput` | at least this many operations per second |
+
+`operation` is an operation name or a pattern where `*` matches anything:
+`mongo-crud.*` checks every CRUD step. An SLO whose operation never ran
+fails, so a misspelt name cannot pass unnoticed.
+
+### Comparing runs
+
+```bash
+java -jar target/stampede-1.0-SNAPSHOT.jar -compare results/<baseline run> results/<new run>
+java -jar target/stampede-1.0-SNAPSHOT.jar -compare results/<new run>    # with the previous run of the same config
+```
+
+prints p50, p99, p99.9, error rate and throughput of each operation side by
+side and flags regressions:
+
+```
+operation           p50 ms  A > B          p99 ms  A > B       ...  per sec  A > B
+mongo-crud.query-in   5.23 > 5.31 +2%   12.0 > 16.9 +41%       ...   2.68 > 2.66 -1%   REGRESSION: p99
+mongo-mix            0.065 > 0.066 +2%   4.32 > 4.40 +2%       ...    261 > 262 +0%
+```
+
+A regression is p50, p99 or p99.9 up by more than 10% **and** by at least
+0.5 ms (so changes in sub-millisecond times are not flagged as noise),
+throughput down by more than 10%, or the error rate up by more than 0.1
+percentage points. `-threshold 5` and `-min-ms 0.1` change those. The exit
+code is 3 when anything regressed, 0 otherwise.
+
+A figure is only judged when both runs have enough operations for it to
+mean something: 100 for p50, 1,000 for p99 and throughput, 10,000 for
+p99.9. With 100 operations "p99.9" is simply the slowest one, so two short
+runs would differ by chance; compare runs of a few minutes or more.
+Operations found in only one run (such as randomly generated queries) are
+listed on one line each and not compared.
+
+### The run report
+
+At the end of every run Stampede writes `report.html` into the run folder:
+one self-contained page (no external scripts, styles or fonts), so it can
+be opened locally, attached or published anywhere. It shows:
+
+* the run's details, duration, operations, failures and stall counts,
+* the SLO results, if the config has any,
+* for a chosen operation, charts over time of operations per second,
+  p50/p99/max, and failures, with stall events marked. Percentiles are
+  worked out for each time window from `operations.csv.gz` (not the
+  cumulative figures), so a slowdown in the middle of a soak shows where it
+  happened. The latency chart switches to a log scale when a stall dwarfs
+  everything else, and has a table view of every value,
+* the statistics for the whole run and the stall events.
+
+The end of the run prints its address, ready to paste into a browser:
+`report (open in a browser): file:///.../results/<run>/report.html`.
+`java -jar target/stampede-1.0-SNAPSHOT.jar -report results/<run>` rebuilds
+it, for example for a run that was killed.
 
 ### Results log and statistics
 

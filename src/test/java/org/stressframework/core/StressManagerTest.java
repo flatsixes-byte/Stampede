@@ -149,6 +149,28 @@ class StressManagerTest {
     assertTrue(log.get(0).contains("RUN START stress-run"), log.get(0));
     assertTrue(log.get(log.size() - 1).contains("RUN END stress-run"), log.toString());
     assertTrue(Files.readString(run.resolve("console.log")).contains("results for this run"));
+    assertTrue(Files.readString(run.resolve("report.html")).contains("\"operation\":\"SleepTester\""),
+        "the report is written at the end with the run's data");
+  }
+
+  @Test
+  void missedSlosFailTheRunWithExitCodeThree() throws Exception {
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setTotalUsers(1);
+    config.getTestLocations().add(sleepTest("a.xml", 5));
+    config.getSlos().add(new org.stressframework.results.Slo("SleepTester").limit("max-failures", "0"));
+    config.getSlos().add(new org.stressframework.results.Slo("SleepTester").limit("p50-ms", "0.001"));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(StressManager.EXIT_SLO_FAILED, manager.runTests());
+
+    String summary = Files.readString(runFolder().resolve("summary.json"));
+    assertTrue(summary.contains("\"slo_passed\": false"), summary);
+    assertTrue(summary.matches("(?s).*\"metric\": \"max-failures\"[^}]*\"passed\": \"true\".*"), summary);
+    assertTrue(summary.matches("(?s).*\"metric\": \"p50-ms\"[^}]*\"passed\": \"false\".*"), summary);
   }
 
   @Test
