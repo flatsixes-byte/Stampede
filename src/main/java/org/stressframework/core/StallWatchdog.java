@@ -52,8 +52,12 @@ public final class StallWatchdog {
 
   public static final long DEFAULT_ABANDON_AFTER_MILLIS = 30_000L;
   public static final long DEFAULT_CHECK_INTERVAL_MILLIS = 1_000L;
+  /** Shortest check interval used for tight max times. */
+  public static final long MIN_CHECK_INTERVAL_MILLIS = 50L;
 
   private final long checkIntervalMillis;
+  // a quarter of the smallest max time seen, so a stall is caught within 25% of its limit
+  private volatile long effectiveIntervalMillis;
   private volatile long defaultMaxMillis = 0L;
   private volatile long abandonAfterMillis = DEFAULT_ABANDON_AFTER_MILLIS;
   private volatile int maxAbandoned = 0;
@@ -73,11 +77,20 @@ public final class StallWatchdog {
 
   public StallWatchdog(long checkIntervalMillis) {
     this.checkIntervalMillis = Math.max(1L, checkIntervalMillis);
+    this.effectiveIntervalMillis = this.checkIntervalMillis;
   }
 
   /** Max time for tests that set none; 0 turns the watchdog off for them. */
   public void setDefaultMaxMillis(long millis) {
     defaultMaxMillis = Math.max(0L, millis);
+  }
+
+  /**
+   * How often in-flight operations are checked: once a second, or a quarter
+   * of the smallest max time in use if that is shorter (at least 50 ms).
+   */
+  public long getCheckIntervalMillis() {
+    return effectiveIntervalMillis;
   }
 
   public long getDefaultMaxMillis() {
@@ -132,6 +145,10 @@ public final class StallWatchdog {
     if (max <= 0 || !running) {
       return null;
     }
+    long quarter = Math.max(MIN_CHECK_INTERVAL_MILLIS, max / 4);
+    if (quarter < effectiveIntervalMillis) {
+      effectiveIntervalMillis = quarter;
+    }
     ensureStarted();
     Watch w = new Watch(tester, operation, max);
     inFlight.add(w);
@@ -157,7 +174,7 @@ public final class StallWatchdog {
   private void watch() {
     while (running) {
       try {
-        Thread.sleep(checkIntervalMillis);
+        Thread.sleep(effectiveIntervalMillis);
       } catch (InterruptedException e) {
         return;
       }
@@ -286,6 +303,7 @@ public final class StallWatchdog {
         }
         if (abandonedNowFlag) {
           state = ABANDONED;
+          tester.markAbandoned();
           // counted and published under the lock so a recovery in end() always comes after
           abandonedId = abandoned.incrementAndGet();
           abandonedNow.incrementAndGet();
@@ -299,7 +317,6 @@ public final class StallWatchdog {
           publishRow("abandoned", TimeUtils.isoTimestamp(nowMillis));
           publishRow("running_for", seconds(nowNanos - startNanos));
           publishRow("status", "still stuck");
-          tester.markAbandoned();
           owner.interrupt();
         }
       }

@@ -45,6 +45,8 @@ class StallWatchdogTest {
   /** Blocks on its first iteration, like a call to a server that stopped answering. */
   public static class StuckTester extends IterativeStressTester {
     static volatile boolean ignoreInterrupts;
+    /** Where to block: "iteration" (the first one), "connect" or "setup". */
+    static volatile String stallIn = "iteration";
     static volatile CountDownLatch release;
     static final AtomicInteger aborts = new AtomicInteger();
     static final AtomicInteger recoveries = new AtomicInteger();
@@ -55,24 +57,42 @@ class StallWatchdogTest {
     }
 
     @Override
+    public void connect() throws Exception {
+      if ("connect".equals(stallIn)) {
+        block();
+      }
+    }
+
+    @Override
+    protected void setUp() throws Exception {
+      if ("setup".equals(stallIn)) {
+        block();
+      }
+    }
+
+    @Override
     protected boolean runIteration(long iteration) throws Exception {
-      if (iteration == 0) {
-        if (ignoreInterrupts) {
-          // like a blocking socket read: interrupts do not end it
-          while (true) {
-            try {
-              if (release.await(10, TimeUnit.MILLISECONDS)) {
-                break;
-              }
-            } catch (InterruptedException ignored) {
-              // keep blocking
-            }
-          }
-        } else {
-          Thread.sleep(10_000);
-        }
+      if (iteration == 0 && "iteration".equals(stallIn)) {
+        block();
       }
       return true;
+    }
+
+    private static void block() throws InterruptedException {
+      if (!ignoreInterrupts) {
+        Thread.sleep(10_000);
+        return;
+      }
+      // like a blocking socket read: interrupts do not end it
+      while (true) {
+        try {
+          if (release.await(10, TimeUnit.MILLISECONDS)) {
+            return;
+          }
+        } catch (InterruptedException ignored) {
+          // keep blocking
+        }
+      }
     }
 
     @Override
@@ -110,6 +130,7 @@ class StallWatchdogTest {
     StressContext.setStallWatchdog(watchdog);
     StressContext.setTelemetry(telemetry::put);
     StuckTester.ignoreInterrupts = false;
+    StuckTester.stallIn = "iteration";
     StuckTester.release = new CountDownLatch(1);
     StuckTester.aborts.set(0);
     StuckTester.recoveries.set(0);
@@ -232,6 +253,83 @@ class StallWatchdogTest {
     StallWatchdog.Watch longer = watchdog.begin(t, "op", 120_000);
     assertEquals(120_000, longer.getMaxMillis(), "a test's maxtime overrides the default");
     longer.end();
+  }
+
+  @Test
+  void sleepTesterStallsOnPurposeOnceAcrossTheRun() throws Exception {
+    org.stressframework.examples.SleepTester.resetStallCount();
+    String file = TestFiles.write(dir, "stall.xml",
+        "<stresstest><testtype>SleepTester</testtype><toscreen>false</toscreen>"
+            + "<iterations>5</iterations><maxtime>0.1</maxtime><operation-name>stall-demo</operation-name>"
+            + "<parameters><param name='min-latency-ms'>1</param><param name='max-latency-ms'>1</param>"
+            + "<param name='stall-after'>2</param><param name='stall-seconds'>0.6</param></parameters>"
+            + "</stresstest>");
+    TestRunner stalls = new TestRunner(file, 0);
+    TestRunner normal = new TestRunner(file, 1);
+    stalls.start();
+    waitFor(() -> watchdog.getStalledCount() == 1);
+    normal.start();
+    normal.join(5_000);
+    assertFalse(normal.isAbandoned(), "stall-limit 1: the second user does not stall");
+
+    waitFor(() -> watchdog.getAbandonedCount() == 1);
+    assertTrue(stalls.isAbandoned(), "it ignored the interrupt, so it was abandoned");
+    stalls.join(5_000);
+    assertEquals(1, watchdog.getRecoveredCount());
+    ResponseTimeStats.Summary s = ResponseTimeStats.global().summary("stall-demo");
+    assertEquals(5 + 3, s.count, "5 from the normal user, 3 from the one that stalled on its third");
+    assertEquals(1, s.failures);
+  }
+
+  @Test
+  void aHungSetupIsCaughtAndEndsTheThreadWithAClearError() throws Exception {
+    StuckTester.stallIn = "setup";
+    TestRunner runner = new TestRunner(testFile("StuckTester",
+        "<iterations>5</iterations><maxtime>0.1</maxtime>"), 0);
+    runner.start();
+    runner.join(5_000);
+
+    assertFalse(runner.isAlive());
+    assertNotNull(runner.getFailure());
+    assertTrue(runner.getFailure().getMessage().startsWith("setup stalled"), runner.getFailure().toString());
+    assertEquals(1, watchdog.getStalledCount());
+    ResponseTimeStats.Summary s = ResponseTimeStats.global().summary("StuckTester.setup");
+    assertEquals(1, s.failures, "the stalled setup is recorded as a failure");
+    assertNull(ResponseTimeStats.global().summary("StuckTester"), "no operations ran");
+  }
+
+  @Test
+  void aConnectThatIgnoresInterruptsIsAbandonedThenRecovers() throws Exception {
+    StuckTester.stallIn = "connect";
+    StuckTester.ignoreInterrupts = true;
+    TestRunner runner = new TestRunner(testFile("StuckTester",
+        "<iterations>5</iterations><maxtime>0.1</maxtime>"), 0);
+    runner.start();
+    assertTrue(runner.awaitDone(10_000));
+    assertTrue(runner.isAbandoned());
+    assertEquals("StuckTester.connect", telemetry.get("abandoned.1.operation"));
+
+    StuckTester.release.countDown();
+    runner.join(5_000);
+    assertFalse(runner.isAlive());
+    assertEquals(1, watchdog.getRecoveredCount());
+    assertNull(runner.getFailure(), "it returned normally, then ended because it was abandoned");
+    assertNull(ResponseTimeStats.global().summary("StuckTester"), "no operations ran");
+    assertEquals(1, ResponseTimeStats.global().summary("StuckTester.connect").failures);
+  }
+
+  @Test
+  void tightMaxTimesAreCheckedMoreOften() {
+    StallWatchdog w = new StallWatchdog();
+    StuckTester t = new StuckTester();
+    assertEquals(1_000, w.getCheckIntervalMillis());
+    w.begin(t, "op", 30_000).end();
+    assertEquals(1_000, w.getCheckIntervalMillis(), "long limits keep the one-second check");
+    w.begin(t, "op", 1_000).end();
+    assertEquals(250, w.getCheckIntervalMillis(), "a quarter of a one-second limit");
+    w.begin(t, "op", 100).end();
+    assertEquals(StallWatchdog.MIN_CHECK_INTERVAL_MILLIS, w.getCheckIntervalMillis());
+    w.shutdown();
   }
 
   @Test

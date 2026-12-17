@@ -115,6 +115,50 @@ public abstract class IterativeStressTester extends StressTester {
     workDone = true;
   }
 
+  /** A start-up step: {@link #connect()} or {@link #setUp()}. */
+  @FunctionalInterface
+  private interface StartupStep {
+    void run() throws Exception;
+  }
+
+  /**
+   * Runs a start-up step under the stall watchdog, so a connect or setup
+   * that hangs is caught like a stalled operation. If it stalls, a failure
+   * is recorded as {@code <operation>.<step>}; if it then fails, the thread
+   * ends with a clear error and the stress manager starts a replacement.
+   */
+  private void startupStep(StallWatchdog watchdog, String step, StartupStep body) throws Exception {
+    String name = getOperationName() + "." + step;
+    StallWatchdog.Watch watch = watchdog.begin(this, name, testData.getMaxTimeMillis());
+    ResultsLogEntry entry = new ResultsLogEntry("thread " + threadName + " " + name);
+    entry.startTimer();
+    Exception failure = null;
+    try {
+      body.run();
+    } catch (Exception e) {
+      failure = e;
+    } finally {
+      if (watch != null) {
+        watch.end();
+      }
+    }
+    if (watch == null || !watch.isStalled()) {
+      if (failure != null) {
+        throw failure;
+      }
+      return;
+    }
+    Thread.interrupted(); // clear the watchdog's interrupt
+    entry.stopTimer();
+    entry.setPassFail(false);
+    entry.setInfo("STALLED (over max time of " + watch.getMaxMillis() + " ms) in " + step
+        + (failure == null ? "" : " " + failure));
+    recordResult(name, entry);
+    if (failure != null) {
+      throw new IllegalStateException(step + " stalled (over max time of " + watch.getMaxMillis() + " ms)", failure);
+    }
+  }
+
   @Override
   public void runTest() throws Exception {
     initTelemetry();
@@ -130,8 +174,8 @@ public abstract class IterativeStressTester extends StressTester {
     StallWatchdog watchdog = StressContext.getStallWatchdog();
 
     try {
-      connect();
-      setUp();
+      startupStep(watchdog, "connect", this::connect);
+      startupStep(watchdog, "setup", this::setUp);
       // the schedule starts once connected, so connecting is not counted as waiting
       long nextStart = System.nanoTime();
       outer:
