@@ -54,6 +54,7 @@ import org.stressframework.util.XmlUtils;
  *   &lt;max-abandoned&gt;10&lt;/max-abandoned&gt; &lt;!-- optional cap on stuck abandoned threads --&gt;
  *   &lt;results-dir&gt;${STRESS_HOME}/results&lt;/results-dir&gt;  &lt;!-- a folder per run is made here --&gt;
  *   &lt;operations-log&gt;true&lt;/operations-log&gt;  &lt;!-- every operation to operations.csv.gz --&gt;
+ *   &lt;warm-up&gt;60&lt;/warm-up&gt;              &lt;!-- seconds left out of the statistics --&gt;
  *   &lt;slos&gt;                              &lt;!-- pass/fail limits checked at the end (exit code 3) --&gt;
  *     &lt;slo operation="mongo-mix" p99-ms="10" error-rate="0.1%"/&gt;
  *   &lt;/slos&gt;
@@ -93,6 +94,7 @@ public class StressConfig {
   private String sourceFile;
   private String resultsDir;
   private boolean operationsLog = true;
+  private long warmUpSeconds;
   private final List<Slo> slos = new ArrayList<>();
 
   public StressConfig() {
@@ -133,6 +135,7 @@ public class StressConfig {
       case "max-abandoned": maxAbandoned = XmlUtils.parseInt(text, 0); break;
       case "results-dir": resultsDir = XmlUtils.isBlank(text) ? null : PathExpander.expand(text); break;
       case "operations-log": operationsLog = XmlUtils.parseBoolean(text, true); break;
+      case "warm-up": warmUpSeconds = XmlUtils.parseLong(text, 0); break;
       case "slos":
         for (Element slo : XmlUtils.childElements(e)) {
           slos.add(Slo.fromElement(slo));
@@ -210,6 +213,14 @@ public class StressConfig {
 
   /** Pass/fail limits checked at the end of the run ({@code <slos>}). */
   public List<Slo> getSlos() { return slos; }
+
+  /**
+   * Seconds at the start of the load whose operations are left out of the
+   * statistics, SLOs and summary (they are still in operations.csv.gz).
+   * 0 (default) for none.
+   */
+  public long getWarmUpSeconds() { return warmUpSeconds; }
+  public void setWarmUpSeconds(long s) { warmUpSeconds = s; }
 
   /** The file this config was loaded from, or null. */
   public String getSourceFile() { return sourceFile; }

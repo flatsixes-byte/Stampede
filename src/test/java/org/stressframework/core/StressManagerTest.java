@@ -153,6 +153,62 @@ class StressManagerTest {
         "the report is written at the end with the run's data");
   }
 
+  private String profiledTest(String name, String load) throws Exception {
+    return TestFiles.write(dir, name,
+        "<stresstest><testtype>SleepTester</testtype><toscreen>false</toscreen>" + load
+            + "<parameters><param name='min-latency-ms'>1</param><param name='max-latency-ms'>2</param></parameters>"
+            + "</stresstest>");
+  }
+
+  @Test
+  void aLoadProfileIsSharedByTheUsersAndEndsTheRun() throws Exception {
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setMinUsers(3);
+    config.setMaxUsers(3);
+    config.setTotalUsers(1_000_000); // the profile, not the user count, ends the run
+    config.getTestLocations().add(profiledTest("profiled.xml", "<load arrivals='even'>"
+        + "<stage duration='1' rate='100'/><stage duration='1' rate='200'/></load>"));
+
+    long start = System.nanoTime();
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests());
+    double seconds = (System.nanoTime() - start) / 1e9;
+
+    ResponseTimeStats.Summary s = ResponseTimeStats.global().summary(SleepTester());
+    assertEquals(300, s.count, 2, "100 + 200 operations in total across 3 users, not per user");
+    assertTrue(s.isPaced(), "response times are measured from the schedule");
+    assertTrue(seconds < 10, "ended with the profile after " + seconds + " s");
+    List<String> events = Files.readAllLines(runFolder().resolve("events.csv"));
+    assertEquals(2, events.stream().filter(l -> l.contains(",STAGE,")).count(), events.toString());
+    assertTrue(events.stream().anyMatch(l -> l.contains("200/s | SleepTester stage 2 of 2: hold 200/s for 1s")),
+        events.toString());
+  }
+
+  @Test
+  void theWarmUpIsLeftOutOfTheStatisticsButLogged() throws Exception {
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setMinUsers(2);
+    config.setTotalUsers(2);
+    config.setWarmUpSeconds(1);
+    config.getTestLocations().add(profiledTest("warm.xml", "<load arrivals='even'><stage duration='2' rate='100'/></load>"));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests());
+
+    long counted = ResponseTimeStats.global().summary(SleepTester()).count;
+    assertTrue(counted > 70 && counted < 130, "only the second after the warm-up: " + counted);
+    Path run = runFolder();
+    assertEquals(200, gunzipLines(run.resolve("operations.csv.gz")).size() - 1, 2, "every operation is still logged");
+    assertTrue(Files.readString(run.resolve("events.csv")).contains(",WARM-UP END,"));
+    assertTrue(Files.readString(run.resolve("summary.json")).contains("\"warm_up_sec\": \"1\""));
+  }
+
   @Test
   void missedSlosFailTheRunWithExitCodeThree() throws Exception {
     StressConfig config = baseConfig();

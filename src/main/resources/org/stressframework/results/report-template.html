@@ -109,6 +109,7 @@ select, button { font: inherit; color: var(--text-primary); background: var(--su
 .s3 { stroke: var(--series-3); }
 .f3 { fill: var(--series-3); }
 .err { fill: var(--critical); }
+.warm { fill: var(--surface-2); }
 .ev line { stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .cross { stroke: var(--text-secondary); stroke-width: 1; }
 .dot { stroke: var(--surface-1); stroke-width: 2; }
@@ -168,7 +169,7 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
   </section>
 
   <section id="events-section" hidden>
-    <h2>Stall events</h2>
+    <h2>Events</h2>
     <div class="scroll"><table id="events-table"></table></div>
   </section>
 
@@ -188,6 +189,18 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
   var SERIES = DATA.series || {};
   var EVENTS = DATA.events || [];
   var SVGNS = "http://www.w3.org/2000/svg";
+  var WARM_UP = null;
+  EVENTS.forEach(function (e) { if (e.event === "WARM-UP END") WARM_UP = e.t; });
+  // the warm-up is shaded instead of marked
+  var MARKED = EVENTS.filter(function (e) { return e.event !== "WARM-UP END"; });
+  function eventLabel(e) {
+    // a stage's detail starts with its short label: "500/s | mongo-mix stage 2 of 5: ..."
+    if (e.event === "STAGE" && e.detail) return e.detail.split(" | ")[0];
+    return e.event;
+  }
+  function eventText(e) {
+    return e.event === "STAGE" && e.detail && e.detail.indexOf(" | ") >= 0 ? e.detail.split(" | ")[1] : e.detail;
+  }
 
   // ---------------------------------------------------------------- helpers
   function el(tag, attrs, text) {
@@ -306,6 +319,7 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
   // ---------------------------------------------------------------- stats table
   var paced = OPS.some(function (o) { return o.paced === true || o.paced === "true"; });
   document.getElementById("stats-note").textContent = "Times in milliseconds."
+    + (RUN.warm_up_sec ? " The first " + RUN.warm_up_sec + " s of load (warm-up) are left out." : "")
     + (paced ? " Operations marked (rate) are paced to a schedule: their times are response times from the scheduled start, which include any wait when the test fell behind." : "");
   table(document.getElementById("stats-table"),
     ["Operation", "Count", "Failures", "Skipped", "p50", "p90", "p95", "p99", "p99.9", "Max", "Mean", "Per sec"],
@@ -322,7 +336,7 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
     table(document.getElementById("events-table"), ["Time", "At", "Event", "Thread", "Test", "Operation", "Running", "Detail"],
       EVENTS.map(function (e) {
         return [(e.time || "").replace("T", " "), fmtClock(e.t), e.event, e.thread, e.test, e.operation,
-          e.running_ms ? fmtMs(num(e.running_ms)) + " ms" : "", e.detail];
+          e.running_ms ? fmtMs(num(e.running_ms)) + " ms" : "", eventText(e)];
       }), [false, true, false, true, false, false, true, false]);
   }
 
@@ -416,13 +430,18 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
     svg.appendChild(sv("line", { "class": "base", x1: m.l, x2: m.l + pw, y1: m.t + ph, y2: m.t + ph }));
     svg.appendChild(axis);
 
-    // stall events: dashed reference lines, named at the top when there are few
+    // warm-up: shaded, left out of the statistics
+    if (WARM_UP != null) {
+      svg.insertBefore(sv("rect", { "class": "warm", x: m.l, y: m.t, width: Math.max(0, x(WARM_UP) - m.l), height: ph }), grid);
+      axis.appendChild(sv("text", { x: m.l + 4, y: m.t + ph - 6 }, "warm-up"));
+    }
+    // events (stalls, load stages): dashed reference lines, named at the top when there are few
     var evg = sv("g", { "class": "ev" });
-    EVENTS.forEach(function (e) {
+    MARKED.forEach(function (e) {
       var ex = x(Math.min(e.t, xMax));
       evg.appendChild(sv("line", { x1: ex, x2: ex, y1: m.t, y2: m.t + ph }));
-      if (EVENTS.length <= 6) {
-        evg.appendChild(sv("text", { "class": "lbl", x: ex + 4, y: m.t + 10 }, e.event));
+      if (MARKED.length <= 8) {
+        evg.appendChild(sv("text", { "class": "lbl", x: ex + 4, y: m.t + 10 }, eventLabel(e)));
       }
     });
     svg.appendChild(evg);
@@ -507,9 +526,13 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
         row.appendChild(el("b", null, ex.fmt(ex.values[i])));
         tip.appendChild(row);
       });
-      EVENTS.forEach(function (e) {
-        if (e.t >= i * W && e.t < i * W + windowLen(i)) tip.appendChild(el("div", { "class": "t" }, e.event + " thread " + e.thread + " at " + fmtClock(e.t)));
+      MARKED.forEach(function (e) {
+        if (e.t >= i * W && e.t < i * W + windowLen(i)) {
+          tip.appendChild(el("div", { "class": "t" }, e.event === "STAGE" ? eventText(e) + " at " + fmtClock(e.t)
+            : e.event + (e.thread ? " thread " + e.thread : "") + " at " + fmtClock(e.t)));
+        }
       });
+      if (WARM_UP != null && i * W < WARM_UP) tip.appendChild(el("div", { "class": "t" }, "warm-up: not in the statistics"));
       tip.style.display = "block";
       var scale = svg.getBoundingClientRect().width / width;
       var left = cx * scale + 14, tw = tip.offsetWidth;

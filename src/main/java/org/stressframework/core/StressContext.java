@@ -32,6 +32,7 @@ public final class StressContext {
   private static volatile ValidationManager validationManager;
   private static volatile CommandProcessor commandProcessor;
   private static StallWatchdog stallWatchdog;
+  private static final java.util.Map<String, LoadSchedule> LOAD_SCHEDULES = new java.util.concurrent.ConcurrentHashMap<>();
 
   private StressContext() {
   }
@@ -92,8 +93,23 @@ public final class StressContext {
     }
   }
 
+  /**
+   * The shared schedule of a test file with a load profile: every user of
+   * {@code testFile} gets the same one, for the whole run.
+   */
+  public static LoadSchedule getLoadSchedule(String testFile, LoadProfile profile) {
+    return LOAD_SCHEDULES.computeIfAbsent(testFile, k -> new LoadSchedule(profile));
+  }
+
+  /** True when {@code testFile} has a load profile that has ended: no more users are needed for it. */
+  public static boolean isLoadFinished(String testFile) {
+    LoadSchedule s = LOAD_SCHEDULES.get(testFile);
+    return s != null && s.isFinished();
+  }
+
   /** Clears every service (used on shutdown and between tests). */
   public static void reset() {
+    LOAD_SCHEDULES.clear();
     telemetry = null;
     validationManager = null;
     commandProcessor = null;

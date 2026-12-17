@@ -69,7 +69,7 @@
 
   <!-- Every run gets its own folder here, named after the start time and
        this file: results/2026-12-17_12-23-05_stress-config-reference/.
-       It holds operations.csv.gz (every operation), events.csv (stalls),
+       It holds operations.csv.gz (every operation), events.csv (stalls, stages),
        telemetry.jsonl (a telemetry snapshot per stats interval),
        summary.csv / summary.json, results.log, console.log and report.html.
        Default: ${STRESS_HOME}/results, or ./results. -->
@@ -83,6 +83,11 @@
        A test file with <logfilename>auto</logfilename> writes here. An
        existing file is renamed with its date before the run, never appended. -->
   <!-- <results-logfile>${STRESS_HOME}/target/stress-results.log</results-logfile> -->
+
+  <!-- Seconds at the start of the load left out of the statistics, SLOs and
+       summary (JIT, new connections, cold caches). The operations are still
+       in operations.csv.gz; the report shades them. Default 0. -->
+  <warm-up>0</warm-up>
 
   <!-- Optional pass/fail limits, checked against the final statistics when
        the run ends. A missed limit makes the run exit with code 3. Limits:
