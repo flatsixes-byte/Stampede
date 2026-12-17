@@ -347,6 +347,30 @@ The end of the run prints its address, ready to paste into a browser:
 `java -jar target/stampede-1.0-SNAPSHOT.jar -report results/<run>` rebuilds
 it, for example for a run that was killed.
 
+### Run reports on the telemetry page
+
+While a stress run is going, `http://localhost:26669/Reports` (the
+**run reports** link on every telemetry page) lists this run and the
+earlier runs in the results folder, newest first: start, config, duration,
+operations, failures, SLO result and stalls, with links to each run's report
+and files.
+
+* **report so far** builds the current run's report from what it has
+  logged up to now; the full report is still written when the run ends.
+* Pick a baseline **A** and a run **B** and press **Compare** for the
+  `-compare` table in the browser, with regressions highlighted.
+* **files** lists a run's files to open or download (`operations.csv.gz`,
+  `summary.json`, the logs and so on).
+
+Only the known files of run folders are served, nothing else on the
+machine. To browse the reports when no run is going, start a watcher on
+its own (it connects to a run's telemetry whenever one starts):
+
+```bash
+java -cp target/stampede-1.0-SNAPSHOT.jar org.stressframework.telemetry.TelemetryWatcher localhost 26667 26669 results
+open http://localhost:26669/Reports
+```
+
 ### Results log and statistics
 
 * **Results log**: one line per operation (subject to `logoption`):

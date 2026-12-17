@@ -203,15 +203,26 @@ public final class RunCompare {
             + DEFAULT_MIN_MS + "]");
         return 2;
       }
-      Run a = Run.load(aPath);
-      Run b = Run.load(bPath);
-      List<Row> rows = compare(a, b, threshold, minMs);
-      print(a, b, rows, threshold, minMs, out);
-      return rows.stream().anyMatch(r -> !r.regressions.isEmpty()) ? 3 : 0;
+      return compareRuns(aPath, bPath, threshold, minMs, out) ? 3 : 0;
     } catch (IOException | RuntimeException e) {
       out.println("compare failed: " + e.getMessage());
       return 1;
     }
+  }
+
+  /**
+   * Compares run folder {@code a} (the baseline) with {@code b} and prints
+   * the table to {@code out}.
+   *
+   * @return true if anything regressed
+   */
+  public static boolean compareRuns(Path a, Path b, double thresholdPct, double minMs, PrintStream out)
+      throws IOException {
+    Run ra = Run.load(a);
+    Run rb = Run.load(b);
+    List<Row> rows = compare(ra, rb, thresholdPct, minMs);
+    print(ra, rb, rows, thresholdPct, minMs, out);
+    return rows.stream().anyMatch(r -> !r.regressions.isEmpty());
   }
 
   /**

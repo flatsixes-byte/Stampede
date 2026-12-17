@@ -90,6 +90,7 @@ public final class RunReport {
 
     StringBuilder data = new StringBuilder();
     data.append("{\"summary\":").append(summary);
+    data.append(",\"generated\":").append(Csv.json(LocalDateTime.now().toString()));
     data.append(",\"window_sec\":").append(timeline.windowSec);
     data.append(",\"windows\":").append(timeline.windows);
     data.append(",\"series\":");
