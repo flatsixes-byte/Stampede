@@ -243,7 +243,11 @@ class StallWatchdogTest {
   @Test
   void onlyOperationsWithAMaxTimeAreWatched() {
     StuckTester t = new StuckTester();
-    assertNull(watchdog.begin(t, "op", -1), "no default and no test value");
+    StallWatchdog.Watch byDefault = watchdog.begin(t, "op", -1);
+    assertEquals(StallWatchdog.DEFAULT_MAX_MILLIS, byDefault.getMaxMillis(), "on by default: 60 s");
+    byDefault.end();
+    watchdog.setDefaultMaxMillis(0);
+    assertNull(watchdog.begin(t, "op", -1), "max-time 0 turns it off");
     watchdog.setDefaultMaxMillis(1_000);
     StallWatchdog.Watch w = watchdog.begin(t, "op", -1);
     assertNotNull(w, "the default applies");
@@ -341,9 +345,24 @@ class StallWatchdogTest {
 
     ResponseTimeStats.Summary s = ResponseTimeStats.global().summary("SlowFirstTester");
     assertEquals(20, s.count);
-    assertNotNull(s.response, "rate-paced operations get response times");
-    assertTrue(s.p50 < 50, "service time of the fast operations is small: " + s);
-    assertTrue(s.response.p50 >= 50, "but they waited behind the slow one: " + s);
-    assertTrue(s.response.max >= 290, s.toString());
+    assertTrue(s.isPaced(), "rate-paced operations get response times");
+    assertTrue(s.service.p50 < 50, "service time of the fast operations is small: " + s);
+    assertTrue(s.p50 >= 50, "but the headline response time shows they waited behind the slow one: " + s);
+    assertTrue(s.max >= 290, s.toString());
+    assertEquals(0, s.skipped, "no max-backlog: every late operation is sent");
+  }
+
+  @Test
+  void maxBacklogSkipsTheOldestLateOperations() throws Exception {
+    TestRunner runner = new TestRunner(testFile("SlowFirstTester",
+        "<iterations>20</iterations><rate>50</rate><max-backlog>2</max-backlog>"), 0);
+    runner.start();
+    runner.join(10_000);
+
+    // the 300 ms operation leaves the thread about 14 operations (20 ms apart) behind
+    ResponseTimeStats.Summary s = ResponseTimeStats.global().summary("SlowFirstTester");
+    assertEquals(20, s.count);
+    assertTrue(s.skipped >= 10 && s.skipped <= 15, "skipped the backlog beyond 2: " + s);
+    assertTrue(s.p50 < 50, "the operations sent late waited at most about 2 intervals: " + s);
   }
 }

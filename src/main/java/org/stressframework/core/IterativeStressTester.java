@@ -12,6 +12,7 @@
  */
 package org.stressframework.core;
 
+import org.stressframework.results.ResponseTimeStats;
 import org.stressframework.results.ResultsLogEntry;
 
 /**
@@ -159,6 +160,29 @@ public abstract class IterativeStressTester extends StressTester {
     }
   }
 
+  /**
+   * With {@code max-backlog}: when the thread is further behind its schedule
+   * than that many operations, skips the oldest missed ones (counted as
+   * {@code skipped} in the stats) instead of sending them all late.
+   *
+   * @return the scheduled start to continue from
+   */
+  private long skipBacklog(String operation, long nextStart, long intervalNanos) {
+    long maxBacklog = testData.getMaxBacklog();
+    if (maxBacklog < 0) {
+      return nextStart;
+    }
+    long behind = (System.nanoTime() - nextStart) / intervalNanos;
+    if (behind <= maxBacklog) {
+      return nextStart;
+    }
+    long skip = behind - maxBacklog;
+    ResponseTimeStats.global().recordSkipped(operation, skip);
+    logMessage("thread " + threadName + " " + operation + " was " + behind
+        + " operations behind schedule; skipped " + skip + " (max-backlog " + maxBacklog + ")");
+    return nextStart + skip * intervalNanos;
+  }
+
   @Override
   public void runTest() throws Exception {
     initTelemetry();
@@ -183,6 +207,9 @@ public abstract class IterativeStressTester extends StressTester {
         for (int i = 0; i < iterations && alive; i++) {
           if (System.currentTimeMillis() >= deadline) {
             break outer;
+          }
+          if (intervalNanos > 0) {
+            nextStart = skipBacklog(operation, nextStart, intervalNanos);
           }
           long scheduledStart = nextStart;
           if (intervalNanos > 0) {

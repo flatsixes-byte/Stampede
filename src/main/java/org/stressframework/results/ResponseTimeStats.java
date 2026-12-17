@@ -12,69 +12,83 @@
  */
 package org.stressframework.results;
 
-import java.util.Arrays;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ThreadLocalRandom;
+
+import org.HdrHistogram.Histogram;
 
 /**
  * Thread-safe response time statistics, kept per named operation.
  *
- * <p>Tracks count, failures, min/max/mean and, from a fixed-size reservoir
- * sample, p50/p90/p95/p99 latency, plus throughput since the stats were
- * created or last reset. Memory use is bounded no matter how long a test runs.
+ * <p>Tracks count, failures, min/max/mean, p50/p90/p95/p99/p99.9 latency and
+ * throughput since the stats were created or last reset. Every observation
+ * goes into an HdrHistogram at microsecond resolution (3 significant
+ * digits), so sub-millisecond operations get real figures, tail percentiles
+ * are accurate and memory stays small no matter how long a test runs.
  *
- * <p>These are service times: from when the operation started to when it
- * returned. Operations paced by a {@code rate} also get response times
- * ({@link Summary#response}), measured from when each was scheduled to
- * start, so a stall shows up in every operation that had to wait behind it
- * rather than only in the one that stalled (no coordinated omission).
+ * <p>Two kinds of time are kept:
+ * <ul>
+ *   <li><b>service time</b>: from when the operation started to when it
+ *       returned, for every operation;</li>
+ *   <li><b>response time</b>: for operations paced by a {@code rate}, from
+ *       when each was scheduled to start. A stall then shows up in every
+ *       operation that had to wait behind it, not only the one that
+ *       stalled (no coordinated omission).</li>
+ * </ul>
+ * The headline figures of a {@link Summary} are response times when the
+ * operation was rate-paced, and service times otherwise; both are available
+ * as {@link Summary#service} and {@link Summary#response}.
  *
  * <p>The StressManager periodically publishes {@link #global()} summaries to
  * telemetry and the results log.
  */
 public class ResponseTimeStats {
 
-  public static final int DEFAULT_RESERVOIR_SIZE = 10_000;
+  /** Significant digits kept by the histograms (0.1% precision). */
+  static final int SIGNIFICANT_DIGITS = 3;
 
   private static final ResponseTimeStats GLOBAL = new ResponseTimeStats();
 
   private final Map<String, OperationStats> operations = new ConcurrentHashMap<>();
-  private final int reservoirSize;
   private volatile long startMillis = System.currentTimeMillis();
-
-  public ResponseTimeStats() {
-    this(DEFAULT_RESERVOIR_SIZE);
-  }
-
-  public ResponseTimeStats(int reservoirSize) {
-    this.reservoirSize = reservoirSize;
-  }
 
   /** The process-wide statistics shared by all testers. */
   public static ResponseTimeStats global() {
     return GLOBAL;
   }
 
+  /** Records an operation timed in milliseconds (service time only). */
   public void record(String operation, long elapsedMillis, boolean success) {
-    record(operation, elapsedMillis, -1L, success);
+    recordNanos(operation, elapsedMillis * 1_000_000L, -1L, success);
   }
 
   /**
    * Records one operation.
    *
-   * @param responseMillis time from the scheduled start, or negative when the
-   *        operation was not scheduled (no {@code rate})
+   * @param serviceNanos time the operation itself took
+   * @param responseNanos time from its scheduled start, or negative when it
+   *        was not scheduled (no {@code rate})
    */
-  public void record(String operation, long serviceMillis, long responseMillis, boolean success) {
-    operations.computeIfAbsent(operation, k -> new OperationStats(reservoirSize))
-        .record(serviceMillis, responseMillis, success);
+  public void recordNanos(String operation, long serviceNanos, long responseNanos, boolean success) {
+    stats(operation).record(serviceNanos, responseNanos, success);
   }
 
   public void record(String operation, ResultsLogEntry entry) {
-    record(operation, entry.getElapsedRunTime(),
-        entry.hasScheduledStart() ? entry.getElapsedTotalTime() : -1L, entry.getPassFail());
+    recordNanos(operation, entry.getElapsedRunNanos(),
+        entry.hasScheduledStart() ? entry.getElapsedTotalNanos() : -1L, entry.getPassFail());
+  }
+
+  /**
+   * Records scheduled operations that were never sent because the thread
+   * fell too far behind its schedule ({@code max-backlog}).
+   */
+  public void recordSkipped(String operation, long skipped) {
+    stats(operation).skip(skipped);
+  }
+
+  private OperationStats stats(String operation) {
+    return operations.computeIfAbsent(operation, k -> new OperationStats());
   }
 
   public void reset() {
@@ -101,95 +115,97 @@ public class ResponseTimeStats {
     return Math.max(0.001, (System.currentTimeMillis() - startMillis) / 1000.0);
   }
 
+  /**
+   * Formats milliseconds to 3 significant figures: {@code 0.183}, {@code 4.27},
+   * {@code 12.4}, {@code 2179}.
+   */
+  public static String formatMillis(double ms) {
+    if (ms >= 100 || ms == 0) {
+      return String.format("%.0f", ms);
+    }
+    if (ms >= 10) {
+      return String.format("%.1f", ms);
+    }
+    if (ms >= 1) {
+      return String.format("%.2f", ms);
+    }
+    return String.format("%.3f", ms);
+  }
+
   /** Accumulates one operation's timings. */
   static final class OperationStats {
-    private final Samples service;
-    private Samples response;
-    private final int reservoirSize;
+    private final Timings service = new Timings();
+    private Timings response;
     private long failures;
+    private long skipped;
 
-    OperationStats(int reservoirSize) {
-      this.reservoirSize = reservoirSize;
-      this.service = new Samples(reservoirSize);
-    }
-
-    synchronized void record(long serviceMillis, long responseMillis, boolean success) {
-      service.add(serviceMillis);
-      if (responseMillis >= 0) {
+    synchronized void record(long serviceNanos, long responseNanos, boolean success) {
+      service.add(serviceNanos);
+      if (responseNanos >= 0) {
         if (response == null) {
-          response = new Samples(reservoirSize);
+          response = new Timings();
         }
-        response.add(responseMillis);
+        response.add(responseNanos);
       }
       if (!success) {
         failures++;
       }
     }
 
+    synchronized void skip(long n) {
+      skipped += Math.max(0, n);
+    }
+
     synchronized Summary summarize(String name, double elapsedSeconds) {
-      return new Summary(name, service.count, failures, service.latency(),
+      return new Summary(name, service.count, failures, skipped, service.latency(),
           response == null ? null : response.latency(), service.count / elapsedSeconds);
     }
   }
 
-  /** Count, min/max/sum and a uniform reservoir sample of one kind of timing. */
-  static final class Samples {
-    private final long[] reservoir;
+  /** One kind of timing: exact count/min/max/sum plus a histogram for percentiles. */
+  static final class Timings {
+    // auto-resizing, so it only grows as far as the slowest value recorded
+    private final Histogram histogram = new Histogram(SIGNIFICANT_DIGITS);
     private long count;
-    private long min = Long.MAX_VALUE;
-    private long max = Long.MIN_VALUE;
-    private long sum;
+    private long minNanos = Long.MAX_VALUE;
+    private long maxNanos = Long.MIN_VALUE;
+    private double sumNanos;
 
-    Samples(int reservoirSize) {
-      this.reservoir = new long[Math.max(1, reservoirSize)];
-    }
-
-    void add(long millis) {
-      if (count < reservoir.length) {
-        reservoir[(int) count] = millis;
-      } else {
-        // reservoir sampling keeps a uniform sample of all observations
-        long slot = ThreadLocalRandom.current().nextLong(count + 1);
-        if (slot < reservoir.length) {
-          reservoir[(int) slot] = millis;
-        }
-      }
+    void add(long nanos) {
+      nanos = Math.max(0L, nanos);
+      histogram.recordValue(nanos / 1_000L);
       count++;
-      min = Math.min(min, millis);
-      max = Math.max(max, millis);
-      sum += millis;
+      minNanos = Math.min(minNanos, nanos);
+      maxNanos = Math.max(maxNanos, nanos);
+      sumNanos += nanos;
     }
 
     Latency latency() {
-      int n = (int) Math.min(count, reservoir.length);
-      long[] sample = Arrays.copyOf(reservoir, n);
-      Arrays.sort(sample);
-      return new Latency(count == 0 ? 0 : min, count == 0 ? 0 : max,
-          count == 0 ? 0.0 : (double) sum / count,
-          percentile(sample, 50), percentile(sample, 90),
-          percentile(sample, 95), percentile(sample, 99));
+      if (count == 0) {
+        return new Latency(0, 0, 0, 0, 0, 0, 0, 0);
+      }
+      return new Latency(minNanos / 1e6, maxNanos / 1e6, sumNanos / count / 1e6,
+          pct(50), pct(90), pct(95), pct(99), pct(99.9));
     }
 
-    private static long percentile(long[] sorted, double pct) {
-      if (sorted.length == 0) {
-        return 0;
-      }
-      int idx = (int) Math.ceil(pct / 100.0 * sorted.length) - 1;
-      return sorted[Math.max(0, Math.min(idx, sorted.length - 1))];
+    private double pct(double p) {
+      // the histogram rounds up within its precision; never report more than the exact max
+      return Math.min(histogram.getValueAtPercentile(p) / 1_000.0, maxNanos / 1e6);
     }
   }
 
   /** Latency figures in milliseconds. */
   public static final class Latency {
-    public final long min;
-    public final long max;
+    public final double min;
+    public final double max;
     public final double mean;
-    public final long p50;
-    public final long p90;
-    public final long p95;
-    public final long p99;
+    public final double p50;
+    public final double p90;
+    public final double p95;
+    public final double p99;
+    public final double p999;
 
-    Latency(long min, long max, double mean, long p50, long p90, long p95, long p99) {
+    Latency(double min, double max, double mean, double p50, double p90, double p95, double p99, double p999) {
       this.min = min;
       this.max = max;
       this.mean = mean;
@@ -197,54 +213,82 @@ public class ResponseTimeStats {
       this.p90 = p90;
       this.p95 = p95;
       this.p99 = p99;
+      this.p999 = p999;
+    }
+
+    @Override
+    public String toString() {
+      return "min=" + formatMillis(min) + " mean=" + formatMillis(mean) + " p50=" + formatMillis(p50)
+          + " p90=" + formatMillis(p90) + " p95=" + formatMillis(p95) + " p99=" + formatMillis(p99)
+          + " p99.9=" + formatMillis(p999) + " max=" + formatMillis(max);
     }
   }
 
   /**
-   * An immutable snapshot of one operation's statistics. Times are in
-   * milliseconds; the top-level figures are service times.
+   * An immutable snapshot of one operation's statistics, in milliseconds.
+   * The headline figures (min ... max) are response times when the
+   * operation was rate-paced ({@link #isPaced()}), service times otherwise.
    */
   public static final class Summary {
     public final String operation;
     public final long count;
     public final long failures;
-    public final long min;
-    public final long max;
+    /** Scheduled operations skipped because the thread fell behind ({@code max-backlog}). */
+    public final long skipped;
+    public final double min;
+    public final double max;
     public final double mean;
-    public final long p50;
-    public final long p90;
-    public final long p95;
-    public final long p99;
+    public final double p50;
+    public final double p90;
+    public final double p95;
+    public final double p99;
+    public final double p999;
+    /** Service times: the operation alone. */
+    public final Latency service;
     /** Response times from the scheduled start, or null when the operation was not rate-paced. */
     public final Latency response;
     public final double throughputPerSecond;
 
-    Summary(String operation, long count, long failures, Latency service, Latency response,
+    Summary(String operation, long count, long failures, long skipped, Latency service, Latency response,
             double throughputPerSecond) {
       this.operation = operation;
       this.count = count;
       this.failures = failures;
-      this.min = service.min;
-      this.max = service.max;
-      this.mean = service.mean;
-      this.p50 = service.p50;
-      this.p90 = service.p90;
-      this.p95 = service.p95;
-      this.p99 = service.p99;
+      this.skipped = skipped;
+      this.service = service;
       this.response = response;
+      Latency headline = response != null ? response : service;
+      this.min = headline.min;
+      this.max = headline.max;
+      this.mean = headline.mean;
+      this.p50 = headline.p50;
+      this.p90 = headline.p90;
+      this.p95 = headline.p95;
+      this.p99 = headline.p99;
+      this.p999 = headline.p999;
       this.throughputPerSecond = throughputPerSecond;
+    }
+
+    /** True if the operation was paced by a rate, so the headline figures are response times. */
+    public boolean isPaced() {
+      return response != null;
     }
 
     @Override
     public String toString() {
-      String s = String.format(
-          "%s count=%d failures=%d min=%d mean=%.1f p50=%d p90=%d p95=%d p99=%d max=%d tput=%.2f/s",
-          operation, count, failures, min, mean, p50, p90, p95, p99, max, throughputPerSecond);
-      if (response != null) {
-        s += String.format(" response: mean=%.1f p50=%d p90=%d p95=%d p99=%d max=%d",
-            response.mean, response.p50, response.p90, response.p95, response.p99, response.max);
+      StringBuilder sb = new StringBuilder(operation).append(" count=").append(count)
+          .append(" failures=").append(failures);
+      if (skipped > 0) {
+        sb.append(" skipped=").append(skipped);
       }
-      return s;
+      sb.append(' ').append(isPaced() ? response : service)
+          .append(String.format(" tput=%.2f/s", throughputPerSecond));
+      if (isPaced()) {
+        sb.append(" (response times from the schedule; service p50=").append(formatMillis(service.p50))
+            .append(" p99=").append(formatMillis(service.p99))
+            .append(" max=").append(formatMillis(service.max)).append(')');
+      }
+      return sb.toString();
     }
   }
 }

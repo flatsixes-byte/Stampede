@@ -100,6 +100,23 @@
   <watcher-port>26669</watcher-port>
 
 
+  <!-- ============================================================ STALLS -->
+
+  <!-- Seconds an operation (or a tester's connect or setup) may run before it
+       counts as stalled: it is logged as a failure with a stack trace and
+       aborted. Default 60; 0 turns stall detection off. A test file's
+       <maxtime> overrides it, e.g. for tests that load very large objects. -->
+  <max-time>60</max-time>
+
+  <!-- Seconds a stalled thread gets to return before it is abandoned: its
+       slot goes to a replacement user. Default 30. -->
+  <abandon-after>30</abandon-after>
+
+  <!-- Most abandoned threads allowed to be stuck at once; at the cap, stalled
+       threads keep their slots. Optional; no limit by default. -->
+  <!-- <max-abandoned>10</max-abandoned> -->
+
+
   <!-- ========================================================= INTERNALS -->
 
   <!-- Seconds between the manager's checks of running users (default 15).

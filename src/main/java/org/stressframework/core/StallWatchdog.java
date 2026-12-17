@@ -50,6 +50,8 @@ import org.stressframework.util.TimeUtils;
  */
 public final class StallWatchdog {
 
+  /** Max time for operations when neither the stress config nor the test sets one. */
+  public static final long DEFAULT_MAX_MILLIS = 60_000L;
   public static final long DEFAULT_ABANDON_AFTER_MILLIS = 30_000L;
   public static final long DEFAULT_CHECK_INTERVAL_MILLIS = 1_000L;
   /** Shortest check interval used for tight max times. */
@@ -58,7 +60,7 @@ public final class StallWatchdog {
   private final long checkIntervalMillis;
   // a quarter of the smallest max time seen, so a stall is caught within 25% of its limit
   private volatile long effectiveIntervalMillis;
-  private volatile long defaultMaxMillis = 0L;
+  private volatile long defaultMaxMillis = DEFAULT_MAX_MILLIS;
   private volatile long abandonAfterMillis = DEFAULT_ABANDON_AFTER_MILLIS;
   private volatile int maxAbandoned = 0;
 

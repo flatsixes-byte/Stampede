@@ -80,6 +80,16 @@ public class ResultsLogEntry implements Cloneable {
     stopped = true;
   }
 
+  /** Nanoseconds from start to stop, or 0 if not stopped. */
+  public long getElapsedRunNanos() {
+    return stopped ? finishTime - startTime : 0L;
+  }
+
+  /** Nanoseconds from creation (or the scheduled start) to stop, or 0 if not stopped. */
+  public long getElapsedTotalNanos() {
+    return stopped ? finishTime - createTime : 0L;
+  }
+
   /** Milliseconds from start to stop, or 0 if not stopped. */
   public long getElapsedRunTime() {
     return stopped ? (finishTime - startTime) / 1_000_000L : 0L;

@@ -127,6 +127,7 @@ Put your jar on the classpath, for example
   <rate>20</rate>                               <!-- optional ops/sec per thread -->
   <sleeptime>0</sleeptime>                      <!-- optional random sleep 0..n ms between ops -->
   <maxtime>60</maxtime>                         <!-- optional: seconds before an op counts as stalled -->
+  <max-backlog>50</max-backlog>                 <!-- optional, with rate: cap on late ops sent to catch up -->
   <operation-name>create-order</operation-name> <!-- statistics key -->
   <logoption>failures</logoption>               <!-- all | failures | none -->
   <logfilename>auto</logfilename>               <!-- auto = the stress config's results log -->
@@ -171,7 +172,7 @@ Scheduled tests add a trigger:
 | `stats-interval` | 60 | seconds between STATS lines and telemetry |
 | `output-interval` | | seconds between thread-state dumps |
 | `validation-threads` | 1 | size of the validation pool |
-| `max-time` | off | seconds before an operation counts as stalled; a test's `<maxtime>` overrides it. See [Stalls](#stalls-and-coordinated-omission) |
+| `max-time` | 60 | seconds before an operation counts as stalled; `0` turns it off; a test's `<maxtime>` overrides it. See [Stalls](#stalls-and-coordinated-omission) |
 | `abandon-after` | 30 | seconds a stalled thread gets to return before it is abandoned and replaced |
 | `max-abandoned` | unlimited | most abandoned threads allowed to be stuck at once |
 
@@ -199,10 +200,15 @@ Connect with `telnet localhost 26666`, or script the commands with
 * **Results log**: one line per operation (subject to `logoption`):
   `timestamp - PASS|FAIL - runMs - totalMs - info`, plus `MESSAGE:` lines.
   With a `rate`, `totalMs` is measured from the scheduled start (see below).
-* **ResponseTimeStats**: count, failures, min, mean, p50, p90, p95, p99, max
-  and throughput for each operation name. These are printed as `STATS`
-  lines, written to the log, and published as telemetry `stats.<op>.*`.
-  Operations with a `rate` also get response times (`stats.<op>.resp_*`).
+* **ResponseTimeStats**: count, failures, min, mean, p50, p90, p95, p99,
+  p99.9, max and throughput for each operation name. Times are recorded in
+  microseconds with [HdrHistogram](https://github.com/HdrHistogram/HdrHistogram)
+  (3 significant digits), so sub-millisecond operations show real figures
+  such as `0.183` ms, and the whole distribution is kept, not a sample, so
+  p99.9 is accurate. These are printed as `STATS` lines, written to the log,
+  and published as telemetry `stats.<op>.*`. For operations with a `rate`,
+  the figures are response times, with service times as `stats.<op>.svc_*`
+  (see below).
 * **Telemetry**: `key: value` lines on the telemetry port, such as
   `testthread.3.counter`, `StressManager.maxusers` and `stats.create-order.p99`.
   You can also see them at `http://host:26669/` and `/telemetry.json`.
@@ -221,17 +227,32 @@ start, not from when it was actually sent. Otherwise the operations queued
 behind the stall would look fast and p99 would hide the stall (coordinated
 omission). So each rate-paced operation has two times:
 
-* **service time**: the call alone (`p50` ... `max`, `runMs` in the log)
-* **response time**: from the scheduled start, including any wait
-  (`resp p50` ... `resp max` on the Stats page, `totalMs` in the log)
+* **response time**: from the scheduled start, including any wait. This is
+  what users would have seen, so it is the headline figure: `p50` ... `max`
+  on the Stats page (the operation is marked **(rate)**), the `STATS` line
+  and telemetry, and `totalMs` in the log.
+* **service time**: the call alone: the **service** columns on the Stats
+  page, `service p50=...` on the `STATS` line, `stats.<op>.svc_*`, and
+  `runMs` in the log.
 
 A big gap between the two means the system stalled. Without a `rate` there
-is no schedule, so only service times are recorded; use a `rate` when you
-care about the latency users would see.
+is no schedule, so the figures are service times; use a `rate` when you
+care about the latency users would see. Response times are not estimated
+for runs without a rate: HdrHistogram can fill in "missing" samples from an
+expected interval, but those would be guesses, not measurements.
 
-**The stall watchdog.** Set `max-time` in the stress config, and override it
-in a test file with `<maxtime>` (for example, minutes for a test that loads
-very large objects; `0` turns it off for that test). One watchdog thread
+After a stall, a thread sends every operation it missed as fast as it can,
+so the offered load is kept up. To limit that burst, set `<max-backlog>` in
+the test file: a thread more than that many operations behind skips the
+oldest ones. Skipped operations are logged, counted (`skipped` on the Stats
+page and `stats.<op>.skipped`) and not sent, so their wait is not in the
+response times: read the two together.
+
+**The stall watchdog.** It is on by default: an operation running longer
+than 60 seconds counts as stalled. Change that with `max-time` in the stress
+config (`0` turns it off), and override it in a test file with `<maxtime>`
+(for example, minutes for a test that loads very large objects; `0` turns
+it off for that test). One watchdog thread
 watches every operation in flight:
 
 1. **Stalled.** An operation that runs past its max time is logged as

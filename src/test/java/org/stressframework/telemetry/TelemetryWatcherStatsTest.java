@@ -46,14 +46,20 @@ class TelemetryWatcherStatsTest {
     Map<String, String> data = new TreeMap<>();
     data.put("stats.http.count", "10");
     data.put("stats.http.failures", "1");
-    data.put("stats.http.p99_ms", "40");
-    data.put("stats.http.resp_p99_ms", "2900");
+    data.put("stats.http.p99_ms", "2900");
+    data.put("stats.http.p999_ms", "3100");
+    data.put("stats.http.paced", "true");
+    data.put("stats.http.svc_p99_ms", "40.2");
+    data.put("stats.http.skipped", "12");
     data.put("StressManager.stalled", "3");
     data.put("StressManager.abandoned", "1");
     data.put("StressManager.abandoned_now", "1");
     String html = TelemetryWatcher.statsTable(data);
-    assertTrue(html.contains("resp p99 ms"), html);
-    assertTrue(html.contains(">2900<"), html);
+    assertTrue(html.contains("<b>http</b> (rate)"), "rate-paced rows are marked: " + html);
+    assertTrue(html.contains("service p99"), html);
+    assertTrue(html.contains(">2900<") && html.contains(">40.2<"), html);
+    assertTrue(html.contains("p99.9 ms") && html.contains(">3100<"), html);
+    assertTrue(html.contains("<th>skipped</th>") && html.contains(">12<"), html);
     assertTrue(html.contains("Stalled operations: <b>3</b>"), html);
     assertTrue(html.contains("still stuck: 1"), html);
     assertTrue(html.contains("recovered: <b>0</b>"), html);
@@ -64,7 +70,8 @@ class TelemetryWatcherStatsTest {
     Map<String, String> data = new TreeMap<>();
     data.put("stats.http.count", "10");
     String html = TelemetryWatcher.statsTable(data);
-    assertTrue(!html.contains("resp p99"), html);
+    assertTrue(!html.contains("service p99"), html);
+    assertTrue(!html.contains("<th>skipped</th>"), html);
     assertTrue(!html.contains("Stalled"), html);
   }
 

@@ -334,12 +334,15 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
 
   private static final String[][] STATS_COLUMNS = {
       {"count", "count"}, {"failures", "failures"}, {"p50_ms", "p50 ms"}, {"p95_ms", "p95 ms"},
-      {"p99_ms", "p99 ms"}, {"max_ms", "max ms"}, {"mean_ms", "mean ms"}, {"throughput_per_sec", "per sec"}};
+      {"p99_ms", "p99 ms"}, {"p999_ms", "p99.9 ms"}, {"max_ms", "max ms"}, {"mean_ms", "mean ms"},
+      {"throughput_per_sec", "per sec"}};
 
-  /** Shown when any operation is rate-paced: response times from the scheduled start. */
-  private static final String[][] RESPONSE_COLUMNS = {
-      {"resp_p50_ms", "resp p50 ms"}, {"resp_p95_ms", "resp p95 ms"},
-      {"resp_p99_ms", "resp p99 ms"}, {"resp_max_ms", "resp max ms"}};
+  /** Shown when any operation is rate-paced: its service times, next to its response times. */
+  private static final String[][] SERVICE_COLUMNS = {
+      {"svc_p50_ms", "service p50"}, {"svc_p99_ms", "service p99"}, {"svc_max_ms", "service max"}};
+
+  /** Shown when any operation fell behind its schedule and skipped operations (max-backlog). */
+  private static final String[] SKIPPED_COLUMN = {"skipped", "skipped"};
 
   /**
    * One row per operation from the {@code stats.<operation>.<metric>} telemetry
@@ -373,12 +376,17 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
       return sb.append("<p>No results yet: they appear after the first stats interval.</p>").toString();
     }
     boolean paced = false;
+    boolean skipped = false;
     for (Map<String, String> row : rows.values()) {
-      paced |= row.containsKey("resp_p99_ms");
+      paced |= row.containsKey("paced");
+      skipped |= row.containsKey("skipped");
     }
     List<String[]> columns = new ArrayList<>(Arrays.asList(STATS_COLUMNS));
+    if (skipped) {
+      columns.add(2, SKIPPED_COLUMN);
+    }
     if (paced) {
-      columns.addAll(2, Arrays.asList(RESPONSE_COLUMNS));
+      columns.addAll(Arrays.asList(SERVICE_COLUMNS));
     }
     sb.append("<table><tr><th>operation</th>");
     for (String[] c : columns) {
@@ -388,8 +396,10 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     for (Map.Entry<String, Map<String, String>> row : rows.entrySet()) {
       boolean step = row.getKey().contains(".");
       boolean failing = !"0".equals(row.getValue().getOrDefault("failures", "0"));
+      String mark = row.getValue().containsKey("paced") ? " (rate)" : "";
       sb.append("<tr").append(failing ? " style=\"background:#fdd\"" : "").append("><td>")
-          .append(step ? "&nbsp;&nbsp;&nbsp;" + esc(row.getKey()) : "<b>" + esc(row.getKey()) + "</b>").append("</td>");
+          .append(step ? "&nbsp;&nbsp;&nbsp;" + esc(row.getKey()) : "<b>" + esc(row.getKey()) + "</b>")
+          .append(mark).append("</td>");
       for (String[] c : columns) {
         sb.append("<td style=\"text-align:right\">").append(esc(row.getValue().getOrDefault(c[0], ""))).append("</td>");
       }
@@ -397,9 +407,13 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     }
     sb.append("</table><p>Times are in milliseconds, cumulative since the run started.");
     if (paced) {
-      sb.append(" For operations with a <code>rate</code>, the <b>resp</b> columns are response times measured"
-          + " from when each operation was scheduled to start, so time spent waiting behind a stall is"
-          + " included; the other columns are service times (the call alone).");
+      sb.append(" For operations marked <b>(rate)</b>, p50 to max are response times, measured from when each"
+          + " operation was scheduled to start, so time spent waiting behind a stall is included; the"
+          + " <b>service</b> columns are the call alone. A big gap between the two means the system stalled.");
+    }
+    if (skipped) {
+      sb.append(" <b>skipped</b> counts scheduled operations never sent because a thread fell more than"
+          + " <code>max-backlog</code> behind; their wait is not in the response times.");
     }
     return sb.append("</p>").toString();
   }
