@@ -350,6 +350,8 @@ documents and dotted names are nested fields.
 
 #### Local MongoDB or Atlas
 
+Step-by-step guide for a local server (install, run, what runs, reading the results): [config/samples/mongodb/README.md](config/samples/mongodb/README.md).
+
 The same tests run against either. Only the connection file changes:
 
 ```bash
