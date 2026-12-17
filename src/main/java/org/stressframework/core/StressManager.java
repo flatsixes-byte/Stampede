@@ -130,6 +130,12 @@ public class StressManager implements CommandHandler {
       StressContext.setTelemetry(telemetryServer);
     }
 
+    StallWatchdog watchdog = new StallWatchdog();
+    watchdog.setDefaultMaxMillis(config.getMaxTimeMillis());
+    watchdog.setAbandonAfterMillis(config.getAbandonAfterMillis());
+    watchdog.setMaxAbandoned(config.getMaxAbandoned());
+    StressContext.setStallWatchdog(watchdog);
+
     threadMgr = new ThreadManager(maxUsers);
     if (config.getOutputIntervalSeconds() > 0) {
       threadMgr.setOutputInterval(config.getOutputIntervalSeconds());
@@ -184,7 +190,10 @@ public class StressManager implements CommandHandler {
       System.out.println("running setup test " + setups.get(i));
       TestRunner runner = new TestRunner(setups.get(i), -1 - i);
       runner.start();
-      runner.join();
+      runner.awaitDone(0);
+      if (runner.isAbandoned()) {
+        throw new IllegalStateException("setup test stalled and was abandoned: " + setups.get(i));
+      }
       if (runner.getFailure() != null) {
         throw new IllegalStateException("setup test failed: " + setups.get(i), runner.getFailure());
       }
@@ -329,6 +338,12 @@ public class StressManager implements CommandHandler {
       publish(prefix + "p99_ms", Long.toString(s.p99));
       publish(prefix + "max_ms", Long.toString(s.max));
       publish(prefix + "throughput_per_sec", String.format("%.2f", s.throughputPerSecond));
+      if (s.response != null) {
+        publish(prefix + "resp_p50_ms", Long.toString(s.response.p50));
+        publish(prefix + "resp_p95_ms", Long.toString(s.response.p95));
+        publish(prefix + "resp_p99_ms", Long.toString(s.response.p99));
+        publish(prefix + "resp_max_ms", Long.toString(s.response.max));
+      }
       System.out.println("STATS " + s);
       if (runLog != null) {
         runLog.logMessage("STATS " + s);

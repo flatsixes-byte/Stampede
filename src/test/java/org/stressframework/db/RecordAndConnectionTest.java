@@ -182,6 +182,29 @@ class RecordAndConnectionTest {
   }
 
   @Test
+  void abortClosesAnOwnConnectionButNotASharedOne() throws Exception {
+    DatabaseConnectionInfo info = DatabaseConnectionInfo.builder().database("abort").build();
+
+    DatabaseConnection own = new DatabaseConnection("memory", info, ConnectionMode.PER_THREAD, "t");
+    own.open();
+    assertTrue(own.abort());
+    long deadline = System.currentTimeMillis() + 5_000;
+    while (own.healthCheck()) {
+      assertTrue(System.currentTimeMillis() < deadline, "the adapter was closed");
+      Thread.sleep(10);
+    }
+    own.reconnect();
+    assertTrue(own.healthCheck(), "usable again after a reconnect");
+    own.close();
+
+    DatabaseConnection shared = new DatabaseConnection("memory", info, ConnectionMode.SHARED, "t");
+    shared.open();
+    assertFalse(shared.abort(), "closing a shared connection would fail every thread using it");
+    assertTrue(shared.healthCheck());
+    shared.close();
+  }
+
+  @Test
   void sharedModeRequiresAThreadSafeAdapter() {
     DatabaseAdapterRegistry.register("single-threaded", SingleThreadedAdapter.class);
     DatabaseConnection c = new DatabaseConnection("single-threaded",

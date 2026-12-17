@@ -49,6 +49,7 @@ public abstract class StressTester implements LoadableStressTester {
   protected TestData testData;
   protected String threadName;
   protected volatile boolean alive = true;
+  private volatile boolean abandoned = false;
   private long runStartMillis;
 
   public StressTester() {
@@ -86,6 +87,39 @@ public abstract class StressTester implements LoadableStressTester {
 
   public boolean isAlive() {
     return alive;
+  }
+
+  // -------------------------------------------------------------- stalls
+
+  /**
+   * Hook: called by the {@link StallWatchdog}, on its own thread, when an
+   * operation has run past its max time. Make the stuck call fail if you
+   * can, e.g. by closing the connection it is blocked on. The thread is
+   * interrupted as well. Must return promptly and must not throw.
+   */
+  public void abortOperation() {
+  }
+
+  /**
+   * Hook: called on the test thread after a stalled operation returns,
+   * before the next one starts, e.g. to reopen a connection that
+   * {@link #abortOperation()} closed.
+   */
+  protected void recoverAfterStall() throws Exception {
+  }
+
+  /**
+   * True once the {@link StallWatchdog} has given up on this tester's
+   * thread: its user slot is free for a replacement and its telemetry is
+   * silenced, so the replacement's thread row is not overwritten.
+   */
+  public boolean isAbandoned() {
+    return abandoned;
+  }
+
+  void markAbandoned() {
+    abandoned = true;
+    alive = false;
   }
 
   public TestData getTestData() {
@@ -136,6 +170,9 @@ public abstract class StressTester implements LoadableStressTester {
    * TelemetryWatcher thread page displays.
    */
   protected void sendThreadTelemetry(String field, String value) {
+    if (abandoned) {
+      return;
+    }
     StressContext.sendTelemetry("testthread." + threadName + "." + field, value);
   }
 

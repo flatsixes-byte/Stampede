@@ -139,6 +139,23 @@ public abstract class DatabaseTester extends IterativeStressTester {
     }
   }
 
+  /** Closes the connection a stalled call is blocked on (not a shared one). */
+  @Override
+  public void abortOperation() {
+    DatabaseConnection c = connection;
+    if (c != null && c.abort()) {
+      message("closed the connection to abort a stalled operation");
+    }
+  }
+
+  /** Reopens the connection after a stall, except a shared one, which was left open. */
+  @Override
+  protected void recoverAfterStall() throws Exception {
+    if (connection != null && connection.getMode() != ConnectionMode.SHARED) {
+      connection.reconnect();
+    }
+  }
+
   /** The adapter for the current iteration. */
   protected DatabaseAdapter adapter() {
     return connection.getAdapter();

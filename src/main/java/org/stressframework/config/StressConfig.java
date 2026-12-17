@@ -46,6 +46,10 @@ import org.stressframework.util.XmlUtils;
  *   &lt;poll-interval&gt;15&lt;/poll-interval&gt;      &lt;!-- secs between manager checks --&gt;
  *   &lt;stats-interval&gt;60&lt;/stats-interval&gt;    &lt;!-- secs between perf summaries --&gt;
  *   &lt;validation-threads&gt;2&lt;/validation-threads&gt;
+ *   &lt;max-time&gt;60&lt;/max-time&gt;         &lt;!-- optional: secs before an operation counts as
+ *                                       stalled; a test's &lt;maxtime&gt; overrides it --&gt;
+ *   &lt;abandon-after&gt;30&lt;/abandon-after&gt; &lt;!-- secs a stalled thread gets before it is replaced --&gt;
+ *   &lt;max-abandoned&gt;10&lt;/max-abandoned&gt; &lt;!-- optional cap on stuck abandoned threads --&gt;
  *   &lt;stress-tests&gt;
  *     &lt;test-location&gt;tests/load.xml&lt;/test-location&gt;
  *   &lt;/stress-tests&gt;
@@ -76,6 +80,9 @@ public class StressConfig {
   private long pollIntervalMillis = 15_000L;
   private long statsIntervalMillis = 60_000L;
   private int validationThreads = 1;
+  private long maxTimeMillis = 0L;
+  private long abandonAfterMillis = 30_000L;
+  private int maxAbandoned = 0;
 
   public StressConfig() {
   }
@@ -109,6 +116,9 @@ public class StressConfig {
       case "poll-interval": pollIntervalMillis = 1000L * XmlUtils.parseInt(text, 15); break;
       case "stats-interval": statsIntervalMillis = 1000L * XmlUtils.parseInt(text, 60); break;
       case "validation-threads": validationThreads = XmlUtils.parseInt(text, 1); break;
+      case "max-time": maxTimeMillis = secondsToMillis(text, 0L); break;
+      case "abandon-after": abandonAfterMillis = secondsToMillis(text, abandonAfterMillis); break;
+      case "max-abandoned": maxAbandoned = XmlUtils.parseInt(text, 0); break;
       default:
         System.out.println("StressConfig: ignoring unknown element <" + e.getTagName() + ">");
     }
@@ -170,4 +180,20 @@ public class StressConfig {
 
   public int getValidationThreads() { return validationThreads; }
   public void setValidationThreads(int v) { validationThreads = v; }
+
+  /** Default stall limit for operations, in ms; 0 when unset (no stall detection). */
+  public long getMaxTimeMillis() { return maxTimeMillis; }
+  public void setMaxTimeMillis(long v) { maxTimeMillis = v; }
+
+  /** How long a stalled thread gets to return before it is abandoned, in ms. */
+  public long getAbandonAfterMillis() { return abandonAfterMillis; }
+  public void setAbandonAfterMillis(long v) { abandonAfterMillis = v; }
+
+  /** Most abandoned threads allowed to be stuck at once; 0 means no limit. */
+  public int getMaxAbandoned() { return maxAbandoned; }
+  public void setMaxAbandoned(int v) { maxAbandoned = v; }
+
+  private static long secondsToMillis(String text, long defaultMillis) {
+    return XmlUtils.isBlank(text) ? defaultMillis : Math.round(Double.parseDouble(text.trim()) * 1000);
+  }
 }

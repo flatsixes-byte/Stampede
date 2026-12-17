@@ -42,6 +42,33 @@ class TelemetryWatcherStatsTest {
   }
 
   @Test
+  void showsResponseTimesAndStallsWhenPresent() {
+    Map<String, String> data = new TreeMap<>();
+    data.put("stats.http.count", "10");
+    data.put("stats.http.failures", "1");
+    data.put("stats.http.p99_ms", "40");
+    data.put("stats.http.resp_p99_ms", "2900");
+    data.put("StressManager.stalled", "3");
+    data.put("StressManager.abandoned", "1");
+    data.put("StressManager.abandoned_now", "1");
+    String html = TelemetryWatcher.statsTable(data);
+    assertTrue(html.contains("resp p99 ms"), html);
+    assertTrue(html.contains(">2900<"), html);
+    assertTrue(html.contains("Stalled operations: <b>3</b>"), html);
+    assertTrue(html.contains("still stuck: 1"), html);
+    assertTrue(html.contains("recovered: <b>0</b>"), html);
+  }
+
+  @Test
+  void noResponseColumnsWithoutARate() {
+    Map<String, String> data = new TreeMap<>();
+    data.put("stats.http.count", "10");
+    String html = TelemetryWatcher.statsTable(data);
+    assertTrue(!html.contains("resp p99"), html);
+    assertTrue(!html.contains("Stalled"), html);
+  }
+
+  @Test
   void explainsAnEmptyTable() {
     assertTrue(TelemetryWatcher.statsTable(new TreeMap<>()).contains("No results yet"));
   }

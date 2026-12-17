@@ -21,8 +21,11 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -287,6 +290,11 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
       {"count", "count"}, {"failures", "failures"}, {"p50_ms", "p50 ms"}, {"p95_ms", "p95 ms"},
       {"p99_ms", "p99 ms"}, {"max_ms", "max ms"}, {"mean_ms", "mean ms"}, {"throughput_per_sec", "per sec"}};
 
+  /** Shown when any operation is rate-paced: response times from the scheduled start. */
+  private static final String[][] RESPONSE_COLUMNS = {
+      {"resp_p50_ms", "resp p50 ms"}, {"resp_p95_ms", "resp p95 ms"},
+      {"resp_p99_ms", "resp p99 ms"}, {"resp_max_ms", "resp max ms"}};
+
   /**
    * One row per operation from the {@code stats.<operation>.<metric>} telemetry
    * the stress manager publishes every stats interval. Operation names may
@@ -307,11 +315,27 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     if (running != null) {
       sb.append("<p>Tests running now: <b>").append(esc(running)).append("</b></p>");
     }
+    String stalled = data.get("StressManager.stalled");
+    if (stalled != null) {
+      sb.append("<p style=\"background:#fdd;padding:4px\">Stalled operations: <b>").append(esc(stalled))
+          .append("</b> &nbsp; abandoned threads: <b>").append(esc(data.getOrDefault("StressManager.abandoned", "0")))
+          .append("</b> (still stuck: ").append(esc(data.getOrDefault("StressManager.abandoned_now", "0")))
+          .append(") &nbsp; recovered: <b>").append(esc(data.getOrDefault("StressManager.recovered", "0")))
+          .append("</b></p>");
+    }
     if (rows.isEmpty()) {
       return sb.append("<p>No results yet: they appear after the first stats interval.</p>").toString();
     }
+    boolean paced = false;
+    for (Map<String, String> row : rows.values()) {
+      paced |= row.containsKey("resp_p99_ms");
+    }
+    List<String[]> columns = new ArrayList<>(Arrays.asList(STATS_COLUMNS));
+    if (paced) {
+      columns.addAll(2, Arrays.asList(RESPONSE_COLUMNS));
+    }
     sb.append("<table><tr><th>operation</th>");
-    for (String[] c : STATS_COLUMNS) {
+    for (String[] c : columns) {
       sb.append("<th>").append(c[1]).append("</th>");
     }
     sb.append("</tr>");
@@ -320,12 +344,18 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
       boolean failing = !"0".equals(row.getValue().getOrDefault("failures", "0"));
       sb.append("<tr").append(failing ? " style=\"background:#fdd\"" : "").append("><td>")
           .append(step ? "&nbsp;&nbsp;&nbsp;" + esc(row.getKey()) : "<b>" + esc(row.getKey()) + "</b>").append("</td>");
-      for (String[] c : STATS_COLUMNS) {
+      for (String[] c : columns) {
         sb.append("<td style=\"text-align:right\">").append(esc(row.getValue().getOrDefault(c[0], ""))).append("</td>");
       }
       sb.append("</tr>");
     }
-    return sb.append("</table><p>Times are in milliseconds, cumulative since the run started.</p>").toString();
+    sb.append("</table><p>Times are in milliseconds, cumulative since the run started.");
+    if (paced) {
+      sb.append(" For operations with a <code>rate</code>, the <b>resp</b> columns are response times measured"
+          + " from when each operation was scheduled to start, so time spent waiting behind a stall is"
+          + " included; the other columns are service times (the call alone).");
+    }
+    return sb.append("</p>").toString();
   }
 
   // ---------------------------------------------------------------- helpers

@@ -17,6 +17,8 @@
   <watcher-port>26669</watcher-port>
   <poll-interval>2</poll-interval>
   <stats-interval>10</stats-interval>
+  <max-time>30</max-time>             <!-- an operation running 30 s is a stall: log it, abort it -->
+  <abandon-after>30</abandon-after>   <!-- still stuck 30 s later: replace the thread -->
 
   <setup-locations>
     <setup-location>${STRESS_HOME}/config/samples/mongodb/setup.xml</setup-location>
