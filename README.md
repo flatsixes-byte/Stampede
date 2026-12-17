@@ -208,14 +208,22 @@ Connect with `telnet localhost 26666`, or script the commands with
 The same commands are on the telemetry page at
 `http://localhost:26669/Control` (the **control** link on every page, and
 at the top of Active test threads): forms for the users, starting and
-adding tests, stopping threads, logging, properties and shutdown, a box for
-any command, and the current `status`. They run through the control port's
-own command processor, so they behave exactly as from telnet.
+adding tests, stopping threads, logging, output and shutdown, and the
+current `status`. They run through the control port's own command
+processor, so they behave exactly as from telnet.
 
 The page answers only the clients the control port would: this machine,
 unless `cmd-bind-address` opens the port to others. Its forms carry a
 secret token, so another web site open in your browser cannot send commands
 to it.
+
+The logging level form (and the `logging <logger> <level>` command) changes
+the MongoDB driver's and Quartz's logging while the run is going: for
+example `org.mongodb.driver.protocol.command` at `FINE` prints every command
+sent to MongoDB and how long it took, to the console and the run's
+`console.log`. They log at `WARNING` by default. On a busy run `FINE` is
+thousands of lines a second, so turn it up briefly and back to `WARNING`. A
+`-Djava.util.logging.config.file=...` replaces this set-up with your own.
 
 Every command that changes the run, from the page or the port, is logged as
 a `CONTROL` event in `events.csv` with where it came from (`maxusers 12 |

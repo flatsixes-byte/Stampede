@@ -41,6 +41,7 @@ public final class StressTestMain {
   }
 
   public static void main(String[] args) {
+    org.stressframework.util.Logging.configure();
     System.exit(run(args));
   }
 
