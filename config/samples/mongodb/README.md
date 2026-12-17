@@ -45,7 +45,7 @@ The script:
 3. lists the setup and test files it will run;
 4. runs `mongo-stress-config.xml`.
 
-On a laptop it takes about a minute.
+On a recent laptop it takes about 10 seconds. The setup loads 10,800 documents and the tests run about 22,000 operations.
 
 | Option | What it does |
 |---|---|
