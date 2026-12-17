@@ -2,6 +2,7 @@
 # Runs the MongoDB samples against a local MongoDB server.
 #
 #   ./run-mongo-local.sh            # setup, load, CRUD and query tests
+#   ./run-mongo-local.sh --soak     # 15-minute run; watch http://localhost:26669/Stats
 #   ./run-mongo-local.sh --tests    # unit tests, including the ones that need a server
 #   ./run-mongo-local.sh --build    # rebuild the jar first (after changing the code)
 # Anything else is passed on to StressTestMain, e.g. -l 3 to loop three times.
@@ -13,12 +14,13 @@ set -e
 STRESS_HOME="$(cd "$(dirname "$0")" && pwd)"
 URI="${MONGODB_URI:-mongodb://localhost:27017}"
 
-tests=false build=false
+tests=false build=false soak=false
 while [ $# -gt 0 ]; do
   case "$1" in
+    --soak) soak=true ;;
     --tests) tests=true ;;
     --build) build=true ;;
-    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) break ;;
   esac
   shift
@@ -50,4 +52,8 @@ fi
 if $build; then
   mvn -q -B -ntp -DskipTests package
 fi
-exec ./run-sample.sh -s config/samples/mongodb/mongo-stress-config.xml "$@"
+config=config/samples/mongodb/mongo-stress-config.xml
+if $soak; then
+  config=config/samples/mongodb/mongo-soak-config.xml
+fi
+exec ./run-sample.sh -s "$config" "$@"
