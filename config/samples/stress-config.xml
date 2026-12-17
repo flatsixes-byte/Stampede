@@ -9,7 +9,6 @@
   <max-users>4</max-users>
   <total-users>12</total-users>
   <max-minutes>10</max-minutes>
-  <results-logfile>${STRESS_HOME}/target/stress-results.log</results-logfile>
 
   <!-- control ports: -1 disables, 0 picks any free port -->
   <telemetry-port>26667</telemetry-port>

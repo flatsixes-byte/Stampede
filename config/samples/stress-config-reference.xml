@@ -67,11 +67,24 @@
 
   <!-- ========================================================== RESULTS -->
 
-  <!-- The shared results log. A test file with <logfilename>auto</logfilename>
-       writes here. Default: stress-results.log in the working directory. -->
-  <results-logfile>${STRESS_HOME}/target/stress-results.log</results-logfile>
+  <!-- Every run gets its own folder here, named after the start time and
+       this file: results/2026-12-17_12-23-05_stress-config-reference/.
+       It holds operations.csv.gz (every operation), events.csv (stalls),
+       telemetry.jsonl (a telemetry snapshot per stats interval),
+       summary.csv / summary.json, results.log and console.log.
+       Default: ${STRESS_HOME}/results, or ./results. -->
+  <results-dir>${STRESS_HOME}/results</results-dir>
 
-  <!-- Seconds between STATS lines (count, failures, p50/p90/p95/p99,
+  <!-- Write every operation to operations.csv.gz (default true). About
+       10-15 bytes per operation compressed; turn off only for huge runs. -->
+  <operations-log>true</operations-log>
+
+  <!-- Optional: a fixed results log instead of results.log in the run folder.
+       A test file with <logfilename>auto</logfilename> writes here. An
+       existing file is renamed with its date before the run, never appended. -->
+  <!-- <results-logfile>${STRESS_HOME}/target/stress-results.log</results-logfile> -->
+
+  <!-- Seconds between STATS lines (count, failures, p50/p90/p95/p99/p99.9,
        throughput per operation) on screen, in the log and in telemetry.
        Default 60. -->
   <stats-interval>15</stats-interval>

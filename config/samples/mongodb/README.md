@@ -98,12 +98,12 @@ STATS mongo-crud.query-or count=89 failures=0 min=2 mean=4.4 p50=4 p90=6 p95=7 p
 * **failures:** should be 0. Failures are written with details to the results log.
 * Steps appear as `operation.step`: `mongo-crud.create`, `mongo-crud.query-range`, and so on. Each generated query kind has its own line, for example `query-and` or `query-in`.
 
-Files written under `target/`:
+Files written by a run:
 
 | File | Contents |
 |---|---|
-| `mongo-results.log` | Each test's results log: pass/fail and time per operation, and failure details |
-| `mongo-generated-queries.xml`, `mongo-import-queries.xml` | The generated queries. You can reuse them in your own query tests with `<queries file="...">`. |
+| `results/<date>_<config>/` (in the project folder, not `target/`) | This run's results: every operation in `operations.csv.gz`, `summary.csv`/`.json`, `telemetry.jsonl`, `events.csv`, `results.log` and `console.log`. See [Run results](../../../README.md#run-results-for-analysis). |
+| `target/mongo-generated-queries.xml`, `target/mongo-import-queries.xml` | The generated queries. You can reuse them in your own query tests with `<queries file="...">`. |
 
 To look at the data afterwards:
 
@@ -129,7 +129,7 @@ cd config/samples/mongodb
 ../../../run-sample.sh -c connectInfo.xml -t query-test.xml
 ```
 
-Without a stress config, results go to `stress-results.log` in the current directory.
+Each `-t` run gets a results folder too, `results/<date>_tests-<file>/`.
 
 
 ## 8. Stopping MongoDB

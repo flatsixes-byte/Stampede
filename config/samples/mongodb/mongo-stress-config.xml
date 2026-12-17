@@ -11,7 +11,6 @@
   <max-users>8</max-users>
   <total-users>16</total-users>
   <max-minutes>10</max-minutes>
-  <results-logfile>${STRESS_HOME}/target/mongo-results.log</results-logfile>
   <telemetry-port>26667</telemetry-port>
   <cmd-port>26666</cmd-port>
   <watcher-port>26669</watcher-port>

@@ -14,6 +14,7 @@ package org.stressframework.core;
 
 import org.stressframework.results.ResponseTimeStats;
 import org.stressframework.results.ResultsLogEntry;
+import org.stressframework.results.RunResults;
 
 /**
  * The easy way to write a tester: implement {@link #runIteration(long)} to
@@ -178,6 +179,7 @@ public abstract class IterativeStressTester extends StressTester {
     }
     long skip = behind - maxBacklog;
     ResponseTimeStats.global().recordSkipped(operation, skip);
+    RunResults.logSkipped(threadName, getTestFileName(), operation, skip);
     logMessage("thread " + threadName + " " + operation + " was " + behind
         + " operations behind schedule; skipped " + skip + " (max-backlog " + maxBacklog + ")");
     return nextStart + skip * intervalNanos;

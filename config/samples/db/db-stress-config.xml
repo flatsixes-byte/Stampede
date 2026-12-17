@@ -7,7 +7,6 @@
   <max-users>6</max-users>
   <total-users>12</total-users>
   <max-minutes>10</max-minutes>
-  <results-logfile>${STRESS_HOME}/target/db-results.log</results-logfile>
   <telemetry-port>26667</telemetry-port>
   <cmd-port>26666</cmd-port>
   <watcher-port>26669</watcher-port>

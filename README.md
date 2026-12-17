@@ -163,7 +163,9 @@ Scheduled tests add a trigger:
 | `setup-locations/setup-location` | | tests run once, in order, before the load starts |
 | `stress-tests/test-location` | | load tests, assigned round-robin to users |
 | `schedule-tests/test-location` | | Quartz-scheduled tests |
-| `results-logfile` | `stress-results.log` | results log (`auto` in a test file refers to this) |
+| `results-dir` | `$STRESS_HOME/results` | where each run's folder is made. See [Run results](#run-results-for-analysis) |
+| `operations-log` | true | write every operation to the run's `operations.csv.gz` |
+| `results-logfile` | `results.log` in the run folder | a fixed results log instead (`auto` in a test file refers to this); an existing file is renamed with its date first, never appended to |
 | `telemetry-port` | 26667 | `-1` disables, `0` picks any free port |
 | `cmd-port` | 26666 | control port |
 | `cmd-bind-address` | 127.0.0.1 | address the control port listens on |
@@ -196,6 +198,60 @@ Connect with `telnet localhost 26666`, or script the commands with
 > `cmd-bind-address` to another address on a trusted network.
 
 ## Results and statistics
+
+### Run results for analysis
+
+Every run gets its own folder, named after its start time and its stress
+config (or first test file with `-t`), so runs are never mixed:
+
+```
+results/2026-12-17_12-23-05_mongo-soak-config/
+  operations.csv.gz   every operation: pass or fail, service and response time
+  events.csv          stall watchdog events: STALLED, ABANDONED, RECOVERED
+  telemetry.jsonl     a snapshot of the telemetry data every stats interval
+  summary.csv         final statistics, one row per operation
+  summary.json        the same, plus the run's settings and stall counts
+  results.log         the human-readable results log
+  console.log         everything printed to the console
+```
+
+The folder is printed at the start and end of the run, and `results/` is
+not touched by `mvn clean` (it is ignored by git).
+
+* **`operations.csv.gz`** has one row per operation, whatever the test's
+  `logoption`: `time,thread,test,operation,result,service_ms,response_ms,info`.
+  `time` is when it started; `result` is `PASS`, `FAIL` or `SKIPPED`;
+  times are in milliseconds to the microsecond; `response_ms` is set for
+  rate-paced operations; `info` holds the error for failures. CRUD steps
+  (`mongo-crud.read`) and connects (`mongo-crud.connect`) have their own
+  rows. It is written by a background thread, compressed (a 15-minute
+  soak of about 3.6 million operations is around 40 MB) and flushed every
+  second, so a run that is killed still leaves its data.
+* **`telemetry.jsonl`** has one JSON object per line,
+  `{"time": "...", "data": {"stats.mongo-mix.p99_ms": "4.83", ...}}`: the
+  same data as `/telemetry.json`, taken every `stats-interval`, so response
+  times, throughput and stall counts can be charted over the run.
+* **`summary.csv` / `summary.json`** are rewritten every stats interval and
+  at the end, so even a run that dies has a summary.
+
+For example, with [DuckDB](https://duckdb.org):
+
+```sql
+-- percentiles per operation, from every operation of the run
+SELECT operation, count(*) AS ops, count(*) FILTER (result = 'FAIL') AS failures,
+       quantile_cont(service_ms, 0.5) AS p50, quantile_cont(service_ms, 0.99) AS p99
+FROM 'results/2026-12-17_12-23-05_mongo-soak-config/operations.csv.gz'
+GROUP BY operation ORDER BY operation;
+
+-- p99 per minute, to see whether it drifts over a soak
+SELECT date_trunc('minute', time::TIMESTAMP) AS minute, quantile_cont(service_ms, 0.99) AS p99
+FROM 'results/2026-12-17_12-23-05_mongo-soak-config/operations.csv.gz'
+WHERE operation = 'mongo-mix' GROUP BY minute ORDER BY minute;
+```
+
+or with pandas: `pd.read_csv("results/.../operations.csv.gz", parse_dates=["time"])`.
+
+### Results log and statistics
 
 * **Results log**: one line per operation (subject to `logoption`):
   `timestamp - PASS|FAIL - runMs - totalMs - info`, plus `MESSAGE:` lines.

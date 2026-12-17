@@ -19,6 +19,7 @@ import org.stressframework.config.StressTestProperties;
 import org.stressframework.connection.ConnectionDataManager;
 import org.stressframework.results.ResponseTimeStats;
 import org.stressframework.results.ResultsLoggers;
+import org.stressframework.results.RunResults;
 import org.stressframework.util.PathExpander;
 
 /**
@@ -110,6 +111,20 @@ public final class StressTestMain {
       ConnectionDataManager.initialize(connectionFile);
     }
     ResponseTimeStats.global().reset();
+    RunResults run = RunResults.start(RunResults.defaultResultsDir(),
+        "tests-" + new java.io.File(files.get(0)).getName(), true);
+    ResultsLoggers.setDefaultLogFile(run.getDir().resolve("results.log").toString());
+    run.putInfo("test_files", String.join(" ", files));
+    run.putInfo("java", System.getProperty("java.version"));
+    StallWatchdog watchdog = StressContext.getStallWatchdog();
+    run.setExtraSummary(() -> {
+      java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+      m.put("stalled", Long.toString(watchdog.getStalledCount()));
+      m.put("abandoned", Long.toString(watchdog.getAbandonedCount()));
+      m.put("recovered", Long.toString(watchdog.getRecoveredCount()));
+      return m;
+    });
+    System.out.println("results for this run: " + run.getDir().toAbsolutePath());
     List<TestRunner> runners = new ArrayList<>();
     for (int i = 0; i < files.size(); i++) {
       TestRunner runner = new TestRunner(files.get(i), i, loops);
@@ -127,6 +142,8 @@ public final class StressTestMain {
     for (ResponseTimeStats.Summary s : ResponseTimeStats.global().summaries().values()) {
       System.out.println("STATS " + s);
     }
+    System.out.println("results for this run: " + run.getDir().toAbsolutePath());
+    run.close();
     ResultsLoggers.closeAll();
     return failures == 0 ? 0 : 1;
   }

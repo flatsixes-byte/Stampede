@@ -33,6 +33,7 @@ import org.stressframework.connection.ConnectionDataManager;
 import org.stressframework.results.ResponseTimeStats;
 import org.stressframework.results.ResultsLogger;
 import org.stressframework.results.ResultsLoggers;
+import org.stressframework.results.RunResults;
 import org.stressframework.schedule.StressScheduler;
 import org.stressframework.telemetry.TelemetryServer;
 import org.stressframework.telemetry.TelemetryWatcher;
@@ -77,6 +78,7 @@ public class StressManager implements CommandHandler {
   private ValidationManager validationMgr;
   private StressScheduler scheduler;
   private ResultsLogger runLog;
+  private RunResults run;
 
   public StressManager(StressConfig config) {
     this.config = config;
@@ -115,10 +117,7 @@ public class StressManager implements CommandHandler {
     current = this;
     TesterRegistry.initialize();
 
-    if (config.getResultsLogfile() != null) {
-      ResultsLoggers.setDefaultLogFile(config.getResultsLogfile());
-      runLog = ResultsLoggers.getDefault();
-    }
+    startRunResults();
 
     if (config.getConnectLocation() != null) {
       ConnectionDataManager.initialize(config.getConnectLocation());
@@ -135,6 +134,7 @@ public class StressManager implements CommandHandler {
     watchdog.setAbandonAfterMillis(config.getAbandonAfterMillis());
     watchdog.setMaxAbandoned(config.getMaxAbandoned());
     StressContext.setStallWatchdog(watchdog);
+    run.setExtraSummary(() -> stallCounts(watchdog));
 
     threadMgr = new ThreadManager(maxUsers);
     if (config.getOutputIntervalSeconds() > 0) {
@@ -328,32 +328,110 @@ public class StressManager implements CommandHandler {
     }
     lastStatsMillis = now;
     Map<String, ResponseTimeStats.Summary> summaries = ResponseTimeStats.global().summaries();
+    Map<String, String> published = new java.util.TreeMap<>();
     for (ResponseTimeStats.Summary s : summaries.values()) {
       String prefix = "stats." + s.operation + ".";
-      publish(prefix + "count", Long.toString(s.count));
-      publish(prefix + "failures", Long.toString(s.failures));
+      put(published, prefix + "count", Long.toString(s.count));
+      put(published, prefix + "failures", Long.toString(s.failures));
       if (s.skipped > 0) {
-        publish(prefix + "skipped", Long.toString(s.skipped));
+        put(published, prefix + "skipped", Long.toString(s.skipped));
       }
       // headline figures: response times for rate-paced operations, service times otherwise
-      publish(prefix + "mean_ms", ResponseTimeStats.formatMillis(s.mean));
-      publish(prefix + "p50_ms", ResponseTimeStats.formatMillis(s.p50));
-      publish(prefix + "p95_ms", ResponseTimeStats.formatMillis(s.p95));
-      publish(prefix + "p99_ms", ResponseTimeStats.formatMillis(s.p99));
-      publish(prefix + "p999_ms", ResponseTimeStats.formatMillis(s.p999));
-      publish(prefix + "max_ms", ResponseTimeStats.formatMillis(s.max));
-      publish(prefix + "throughput_per_sec", String.format("%.2f", s.throughputPerSecond));
+      put(published, prefix + "mean_ms", ResponseTimeStats.formatMillis(s.mean));
+      put(published, prefix + "p50_ms", ResponseTimeStats.formatMillis(s.p50));
+      put(published, prefix + "p95_ms", ResponseTimeStats.formatMillis(s.p95));
+      put(published, prefix + "p99_ms", ResponseTimeStats.formatMillis(s.p99));
+      put(published, prefix + "p999_ms", ResponseTimeStats.formatMillis(s.p999));
+      put(published, prefix + "max_ms", ResponseTimeStats.formatMillis(s.max));
+      put(published, prefix + "throughput_per_sec", String.format("%.2f", s.throughputPerSecond));
       if (s.isPaced()) {
-        publish(prefix + "paced", "true");
-        publish(prefix + "svc_p50_ms", ResponseTimeStats.formatMillis(s.service.p50));
-        publish(prefix + "svc_p99_ms", ResponseTimeStats.formatMillis(s.service.p99));
-        publish(prefix + "svc_max_ms", ResponseTimeStats.formatMillis(s.service.max));
+        put(published, prefix + "paced", "true");
+        put(published, prefix + "svc_p50_ms", ResponseTimeStats.formatMillis(s.service.p50));
+        put(published, prefix + "svc_p99_ms", ResponseTimeStats.formatMillis(s.service.p99));
+        put(published, prefix + "svc_max_ms", ResponseTimeStats.formatMillis(s.service.max));
       }
       System.out.println("STATS " + s);
       if (runLog != null) {
         runLog.logMessage("STATS " + s);
       }
     }
+    if (run != null) {
+      // the telemetry data (response times, counts, stalls) as a timeline, apart from the results log
+      run.appendTelemetry(telemetryServer != null ? telemetryServer.snapshot() : published);
+      run.writeSummary();
+    }
+  }
+
+  /** Publishes a stats value and keeps it for the run's telemetry timeline. */
+  private void put(Map<String, String> published, String key, String value) {
+    published.put(key, value);
+    publish(key, value);
+  }
+
+  /**
+   * Makes this run's results folder, points the results log at it (or saves
+   * an existing configured log aside) and writes the run header.
+   */
+  private void startRunResults() throws java.io.IOException {
+    String configFile = config.getSourceFile();
+    String name = configFile == null ? "stress-run" : new File(configFile).getName();
+    run = RunResults.start(config.getResultsDir() != null ? config.getResultsDir() : RunResults.defaultResultsDir(),
+        name, config.isOperationsLog());
+    if (config.getResultsLogfile() != null) {
+      ResultsLoggers.saveExisting(config.getResultsLogfile());
+      ResultsLoggers.setDefaultLogFile(config.getResultsLogfile());
+    } else {
+      ResultsLoggers.setDefaultLogFile(run.getDir().resolve("results.log").toString());
+    }
+    runLog = ResultsLoggers.getDefault();
+    run.putInfo("stress_config", configFile);
+    run.putInfo("results_log", ResultsLoggers.getDefaultLogFile());
+    run.putInfo("host", hostName());
+    run.putInfo("java", System.getProperty("java.version"));
+    run.putInfo("min_users", Integer.toString(config.getMinUsers()));
+    run.putInfo("max_users", Integer.toString(config.getMaxUsers()));
+    run.putInfo("max_minutes", config.getMaxMinutes() == Integer.MAX_VALUE ? "" : Integer.toString(config.getMaxMinutes()));
+    run.putInfo("max_time_ms", Long.toString(config.getMaxTimeMillis()));
+    run.putInfo("abandon_after_ms", Long.toString(config.getAbandonAfterMillis()));
+    run.putInfo("stats_interval_ms", Long.toString(config.getStatsIntervalMillis()));
+    StringBuilder header = new StringBuilder("RUN START ").append(run.getName());
+    for (Map.Entry<String, String> e : run.getInfo().entrySet()) {
+      if (!"name".equals(e.getKey()) && e.getValue() != null && !e.getValue().isEmpty()) {
+        header.append(' ').append(e.getKey()).append('=').append(e.getValue());
+      }
+    }
+    runLog.logMessage(header.toString());
+    System.out.println("results for this run: " + run.getDir().toAbsolutePath());
+  }
+
+  private static Map<String, String> stallCounts(StallWatchdog w) {
+    Map<String, String> m = new java.util.LinkedHashMap<>();
+    m.put("stalled", Long.toString(w.getStalledCount()));
+    m.put("abandoned", Long.toString(w.getAbandonedCount()));
+    m.put("abandoned_still_stuck", Long.toString(w.getAbandonedNowCount()));
+    m.put("recovered", Long.toString(w.getRecoveredCount()));
+    return m;
+  }
+
+  private static String hostName() {
+    try {
+      return InetAddress.getLocalHost().getHostName();
+    } catch (java.io.IOException e) {
+      return "unknown";
+    }
+  }
+
+  private void finishRunResults() {
+    if (run == null) {
+      return;
+    }
+    if (runLog != null) {
+      runLog.logMessage("RUN END " + run.getName() + " ended=" + TimeUtils.isoTimestamp(System.currentTimeMillis())
+          + " uptime=" + uptime() + " results=" + run.getDir().toAbsolutePath());
+    }
+    System.out.println("results for this run: " + run.getDir().toAbsolutePath());
+    run.close();
+    run = null;
   }
 
   private void shutdownServices() {
@@ -372,6 +450,7 @@ public class StressManager implements CommandHandler {
     if (telemetryServer != null) {
       telemetryServer.shutdown();
     }
+    finishRunResults();
     StressContext.reset();
     ResultsLoggers.closeAll();
     if (current == this) {
