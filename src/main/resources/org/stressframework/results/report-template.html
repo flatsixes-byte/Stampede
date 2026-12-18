@@ -194,7 +194,7 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
   // the warm-up is shaded instead of marked
   var MARKED = EVENTS.filter(function (e) { return e.event !== "WARM-UP END"; });
   // a stage's or control command's detail starts with its short label:
-  // "500/s | mongo-mix stage 2 of 5: ..." or "maxusers 12 | from control page 127.0.0.1"
+  // "500/s | mongo-mix-profile stage 2 of 5: ..." or "maxusers 12 | from control page 127.0.0.1"
   function labelled(e) { return (e.event === "STAGE" || e.event === "CONTROL") && e.detail && e.detail.indexOf(" | ") >= 0; }
   function eventLabel(e) {
     if (!labelled(e)) return e.event;

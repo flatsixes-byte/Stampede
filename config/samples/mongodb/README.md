@@ -52,6 +52,7 @@ On a recent laptop it takes about 10 seconds. The setup loads 10,800 documents a
 | `--soak` | A 15-minute run (`mongo-soak-config.xml`); watch `http://localhost:26669/Stats`. |
 | `--stall-demo` | A 3-minute run in which one user hangs on purpose, to show the stall watchdog (`mongo-stall-demo-config.xml`). |
 | `--profile-demo` | A 3-minute run with a load profile: 200 operations a second, a ramp to 2000, a spike to 6000 and recovery (`mongo-profile-config.xml`). Open the report it prints at the end. |
+| `--no-browser` | Doesn't open the telemetry page in your browser. By default, a run started from a terminal opens `http://localhost:26669/` once it is up. `STAMPEDE_NO_BROWSER=1` turns that off for good. |
 | `--build` | Rebuilds the jar first. Use it after changing the Java code, because otherwise the existing jar is used. |
 | `--tests` | Runs the unit tests (`mvn verify`) instead, including the MongoDB tests that need a server. The tests use their own databases, `stampede_contract` and `stampede_testers`. |
 | `--help` | Shows the options. |

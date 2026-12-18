@@ -6,6 +6,7 @@
 #   ./run-mongo-atlas.sh --soak     # 15-minute run; watch http://localhost:26669/Stats
 #   ./run-mongo-atlas.sh --tests    # unit tests, including the ones that need a server
 #   ./run-mongo-atlas.sh --build    # rebuild the jar first (after changing the code)
+#   ./run-mongo-atlas.sh --no-browser  # don't open the telemetry page (it opens by default from a terminal)
 # Anything else is passed on to StressTestMain, e.g. -l 3 to loop three times.
 #
 # Set first (credentials stay out of files):
@@ -23,7 +24,8 @@ while [ $# -gt 0 ]; do
     --soak) soak=true ;;
     --tests) tests=true ;;
     --build) build=true ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --no-browser) export STAMPEDE_NO_BROWSER=1 ;;   # don't open the telemetry page
+    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) break ;;
   esac
   shift

@@ -135,18 +135,19 @@ public class ResponseTimeStats {
   /** Accumulates one operation's timings. */
   static final class OperationStats {
     private final Timings service = new Timings();
-    private Timings response;
+    // every operation's response time: an unpaced one starts when it is due,
+    // so its response time is its service time. Recording both kinds here
+    // keeps a row consistent when tests sharing an operation name mix them
+    // (its count and its percentiles then describe the same operations).
+    private final Timings response = new Timings();
+    private boolean paced;
     private long failures;
     private long skipped;
 
     synchronized void record(long serviceNanos, long responseNanos, boolean success) {
       service.add(serviceNanos);
-      if (responseNanos >= 0) {
-        if (response == null) {
-          response = new Timings();
-        }
-        response.add(responseNanos);
-      }
+      response.add(responseNanos >= 0 ? responseNanos : serviceNanos);
+      paced |= responseNanos >= 0;
       if (!success) {
         failures++;
       }
@@ -158,7 +159,7 @@ public class ResponseTimeStats {
 
     synchronized Summary summarize(String name, double elapsedSeconds) {
       return new Summary(name, service.count, failures, skipped, service.latency(),
-          response == null ? null : response.latency(), service.count / elapsedSeconds);
+          paced ? response.latency() : null, service.count / elapsedSeconds);
     }
   }
 

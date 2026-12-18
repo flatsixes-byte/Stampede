@@ -79,6 +79,25 @@ class ResponseTimeStatsTest {
   }
 
   @Test
+  void anOperationNameSharedByPacedAndUnpacedTestsStaysConsistent() {
+    // crud-mix.xml (no rate) and crud-mix-profile.xml (a load profile, far behind)
+    // both name their operations mongo-mix
+    ResponseTimeStats stats = new ResponseTimeStats();
+    for (int i = 0; i < 90; i++) {
+      stats.recordNanos("mongo-mix", 100_000L, -1L, true);              // 0.1 ms, unpaced
+    }
+    for (int i = 0; i < 10; i++) {
+      stats.recordNanos("mongo-mix", 100_000L, 8_000_000_000L, true);   // 0.1 ms call, 8 s behind schedule
+    }
+    ResponseTimeStats.Summary s = stats.summary("mongo-mix");
+    assertEquals(100, s.count);
+    assertTrue(s.isPaced());
+    assertEquals(0.1, s.p50, 0.001, "the median is over all 100 operations, not just the 10 paced ones");
+    assertEquals(8000, s.p99, 10, "the paced ones' wait still shows at the top");
+    assertEquals(0.1, s.service.p99, 0.001);
+  }
+
+  @Test
   void countsSkippedOperations() {
     ResponseTimeStats stats = new ResponseTimeStats();
     stats.record("op", 1, true);
