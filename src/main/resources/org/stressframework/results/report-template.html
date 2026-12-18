@@ -136,6 +136,13 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
     <div class="facts" id="facts"></div>
   </header>
 
+  <section id="bp-section" hidden>
+    <h2>Breaking point <span id="bp-badge"></span></h2>
+    <p id="bp-outcome"></p>
+    <p class="sub" id="bp-search"></p>
+    <div class="scroll"><table id="bp-table"></table></div>
+  </section>
+
   <section id="slo-section" hidden>
     <h2>SLOs <span id="slo-badge"></span></h2>
     <div class="scroll"><table id="slo-table"></table></div>
@@ -159,6 +166,16 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
     <details>
       <summary>Table view of these charts</summary>
       <div class="scroll"><table id="window-table"></table></div>
+    </details>
+  </section>
+
+  <section id="server-section" hidden>
+    <h2>Database server</h2>
+    <p class="sub" id="server-note"></p>
+    <div id="server-charts"></div>
+    <details id="server-details">
+      <summary>Table view of the server's samples</summary>
+      <div class="scroll"><table id="server-table"></table></div>
     </details>
   </section>
 
@@ -192,10 +209,12 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
   var WARM_UP = null;
   EVENTS.forEach(function (e) { if (e.event === "WARM-UP END") WARM_UP = e.t; });
   // the warm-up is shaded instead of marked
-  var MARKED = EVENTS.filter(function (e) { return e.event !== "WARM-UP END"; });
+  // a search's steps are marked by their STEP verdicts: its STAGE starts would only double them
+  var SEARCH = !!(DATA.summary && DATA.summary.breaking_point);
+  var MARKED = EVENTS.filter(function (e) { return e.event !== "WARM-UP END" && !(SEARCH && e.event === "STAGE"); });
   // a stage's or control command's detail starts with its short label:
   // "500/s | mongo-mix-profile stage 2 of 5: ..." or "maxusers 12 | from control page 127.0.0.1"
-  function labelled(e) { return (e.event === "STAGE" || e.event === "CONTROL") && e.detail && e.detail.indexOf(" | ") >= 0; }
+  function labelled(e) { return (e.event === "STAGE" || e.event === "CONTROL" || e.event === "STEP") && e.detail && e.detail.indexOf(" | ") >= 0; }
   function eventLabel(e) {
     if (!labelled(e)) return e.event;
     var l = e.detail.split(" | ")[0];
@@ -306,6 +325,28 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
     d.appendChild(el("div", { "class": "v" }, f[1]));
     factsEl.appendChild(d);
   });
+
+  // ---------------------------------------------------------------- breaking point
+  var BP = S.breaking_point;
+  if (BP) {
+    document.getElementById("bp-section").hidden = false;
+    var found = BP.broke_at_rate != null;
+    var held = BP.held_rate != null ? fmtInt(num(BP.held_rate)) + "/s" : "none";
+    var bpBadge = el("span", { "class": "badge " + (BP.held_rate != null ? "pass" : "fail") });
+    bpBadge.appendChild(icon(BP.held_rate != null));
+    bpBadge.appendChild(document.createTextNode("Held " + held));
+    document.getElementById("bp-badge").appendChild(bpBadge);
+    document.getElementById("bp-outcome").textContent = BP.outcome || "";
+    document.getElementById("bp-search").textContent = "Search on " + BP.operation + " (" + BP.test + "): " + BP.search
+      + ". Each step is judged on its own statistics, after a short settling time: it must meet the SLOs and do at"
+      + " least 90% of its rate." + (found ? "" : " No step failed.");
+    table(document.getElementById("bp-table"), ["Result", "Rate", "Done", "p50", "p99", "Why it failed"],
+      (BP.steps || []).map(function (s) {
+        var ok = s.passed === true || s.passed === "true";
+        return [statusCell(ok), fmtInt(num(s.rate)) + "/s", fmtRate(num(s.achieved)) + "/s", fmtMs(num(s.p50_ms)),
+          fmtMs(num(s.p99_ms)), (s.reasons || []).join("; ")];
+      }), [false, true, true, true, true, false]);
+  }
 
   // ---------------------------------------------------------------- SLOs
   if (S.slos && S.slos.length) {
@@ -421,7 +462,7 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
     }
 
     var svg = sv("svg", { viewBox: "0 0 " + width + " " + height, width: width, height: height, role: "img",
-      "aria-label": spec.title + " for " + state.op + " over the run; the table view below has every value" });
+      "aria-label": spec.title + " for " + (spec.about || state.op) + " over the run; the table view below has every value" });
     var grid = sv("g", { "class": "grid" }), axis = sv("g", { "class": "axis" });
     ticks.forEach(function (tv) {
       var yy = y(tv);
@@ -443,11 +484,22 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
     }
     // events (stalls, load stages): dashed reference lines, named at the top when there are few
     var evg = sv("g", { "class": "ev" });
-    MARKED.forEach(function (e) {
+    // each name goes on the first of three rows where it does not overlap the
+    // one before it; one with no room is left to its line and tooltip
+    var rowEnds = [-Infinity, -Infinity, -Infinity];
+    MARKED.slice().sort(function (a, b) { return a.t - b.t; }).forEach(function (e) {
       var ex = x(Math.min(e.t, xMax));
       evg.appendChild(sv("line", { x1: ex, x2: ex, y1: m.t, y2: m.t + ph }));
-      if (MARKED.length <= 8) {
-        evg.appendChild(sv("text", { "class": "lbl", x: ex + 4, y: m.t + 10 }, eventLabel(e)));
+      var label = eventLabel(e), width = label.length * 6.2 + 8;
+      // to the right of its line, or to the left where the chart ends
+      var right = ex + width <= m.l + pw + m.r, from = right ? ex : ex - width;
+      for (var row = 0; row < rowEnds.length; row++) {
+        if (from + 4 > rowEnds[row]) {
+          evg.appendChild(sv("text", right ? { "class": "lbl", x: ex + 4, y: m.t + 10 + row * 12 }
+            : { "class": "lbl", x: ex - 4, y: m.t + 10 + row * 12, "text-anchor": "end" }, label));
+          rowEnds[row] = from + width;
+          break;
+        }
       }
     });
     svg.appendChild(evg);
@@ -616,17 +668,100 @@ footer { margin-top: 48px; color: var(--text-secondary); font-size: 12px; }
   }
   document.getElementById("scale-linear").addEventListener("click", function () { setScale(false, true); });
   document.getElementById("scale-log").addEventListener("click", function () { setScale(true, true); });
+  // ---------------------------------------------------------------- database server
+  // samples every few seconds (server-metrics.jsonl), put on the same windows as the
+  // operations: a gauge holds its value until the next sample, a counter becomes the
+  // rate between two samples
+  var SERVER = DATA.server || [], SERVER_INFO = S.server_metrics || [];
+  var serverName = SERVER.length ? SERVER[0].server : null;
+  var SAMPLES = SERVER.filter(function (x) { return x.server === serverName; });
+  var SERVER_GROUPS = [];
+  (function () {
+    var seen = {};
+    SAMPLES.forEach(function (x) {
+      [["gauges", false], ["counters", true]].forEach(function (k) {
+        Object.keys(x[k[0]] || {}).forEach(function (name) {
+          var dot = name.lastIndexOf("."), group = dot < 0 ? name : name.slice(0, dot);
+          var key = k[0] + "|" + group, g = seen[key];
+          if (!g) { g = seen[key] = { group: group, rate: k[1], kind: k[0], names: [] }; SERVER_GROUPS.push(g); }
+          if (g.names.indexOf(name) < 0 && g.names.length < 3) g.names.push(name);
+        });
+      });
+    });
+  })();
+  function serverValues(kind, name) {
+    var out = [], k = 0;
+    for (var i = 0; i < NW; i++) {
+      var c = (i + 0.5) * W;
+      while (k + 1 < SAMPLES.length && SAMPLES[k + 1].t <= c) k++;
+      var a = SAMPLES[k], b = SAMPLES[k + 1], v = null;
+      if (a && a.t <= c) {
+        if (kind === "gauges") {
+          var gap = b ? b.t - a.t : (SAMPLES.length > 1 ? SAMPLES[1].t - SAMPLES[0].t : W);
+          if (b || c - a.t <= gap * 1.5) v = a.gauges[name] != null ? a.gauges[name] : null;
+        } else if (b && a.counters[name] != null && b.counters[name] != null && b.t > a.t) {
+          var d = b.counters[name] - a.counters[name];
+          v = d >= 0 ? d / (b.t - a.t) : null; // went down: the server restarted
+        }
+      }
+      out.push(v);
+    }
+    return out;
+  }
+  function renderServer() {
+    var host = document.getElementById("server-charts");
+    host.textContent = "";
+    SERVER_GROUPS.forEach(function (g) {
+      var div = el("div", { "class": "chart" });
+      host.appendChild(div);
+      drawChart({ host: div, about: serverName, title: g.group + (g.rate ? " per second" : ""), fmt: fmtRate,
+        series: g.names.map(function (name, k) {
+          return { name: name.slice(name.lastIndexOf(".") + 1), cls: "s" + (k + 1), fill: "f" + (k + 1),
+            cssVar: "--series-" + (k + 1), values: serverValues(g.kind, name), fmt: fmtRate };
+        }) });
+    });
+  }
+  if (SERVER_INFO.length || SAMPLES.length) {
+    document.getElementById("server-section").hidden = false;
+    var info = SERVER_INFO.filter(function (x) { return x.server === serverName; })[0] || SERVER_INFO[0] || {};
+    var notes = SERVER_INFO.filter(function (x) { return x.note; })
+      .map(function (x) { return x.server + ": " + x.note + "."; });
+    document.getElementById("server-note").textContent = (SAMPLES.length
+      ? serverName + "'s own statistics, sampled every " + (info.interval_sec || "few") + " s ("
+        + fmtInt(SAMPLES.length) + " samples). Per-second figures are the change between two samples. "
+      : "No statistics were read from the database server. ") + notes.join(" ");
+    document.getElementById("server-details").hidden = !SAMPLES.length;
+    if (SAMPLES.length) {
+      var cols = [];
+      SAMPLES.forEach(function (x) {
+        ["gauges", "counters"].forEach(function (kind) {
+          Object.keys(x[kind] || {}).forEach(function (n) { if (cols.indexOf(kind + "|" + n) < 0) cols.push(kind + "|" + n); });
+        });
+      });
+      table(document.getElementById("server-table"),
+        ["At"].concat(cols.map(function (c) { return c.split("|")[1] + (c.indexOf("counters|") === 0 ? " (total)" : ""); })),
+        SAMPLES.map(function (x) {
+          return [fmtClock(x.t)].concat(cols.map(function (c) {
+            var p = c.split("|"), v = (x[p[0]] || {})[p[1]];
+            return v == null ? "–" : fmtRate(v);
+          }));
+        }), [false].concat(cols.map(function () { return true; })));
+    }
+  }
+
+  function renderAll() { render(); renderServer(); }
   var resizeTimer;
-  window.addEventListener("resize", function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+  window.addEventListener("resize", function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderAll, 150); });
   if (window.matchMedia) {
     var mq = window.matchMedia("(prefers-color-scheme: dark)");
-    if (mq.addEventListener) mq.addEventListener("change", render);
+    if (mq.addEventListener) mq.addEventListener("change", renderAll);
   }
   setScale(wantsLog(state.op), false);
+  renderServer();
 
   document.getElementById("footer").textContent = "Written by Stampede from the run folder "
     + (RUN.results_dir ? RUN.results_dir.split("/").pop() : "") + ". The folder also holds operations.csv.gz (every operation),"
-    + " telemetry.jsonl, events.csv, summary.json and the logs.";
+    + " telemetry.jsonl, events.csv, " + (SAMPLES.length ? "server-metrics.jsonl, " : "") + "summary.json and the logs.";
 })();
 </script>
 </body>

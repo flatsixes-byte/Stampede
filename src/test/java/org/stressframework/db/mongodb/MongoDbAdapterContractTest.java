@@ -81,6 +81,21 @@ class MongoDbAdapterContractTest extends AbstractDatabaseAdapterContractTest {
   }
 
   @Test
+  void serverMetricsComeFromServerStatus() throws Exception {
+    org.stressframework.results.ServerSample sample;
+    try {
+      sample = adapter.serverMetrics();
+    } catch (org.stressframework.db.DatabaseException e) {
+      // a user without the serverStatus action, e.g. on Atlas's free tier: refused in so many words
+      assertTrue(e.getMessage().startsWith("serverStatus: ") && !e.getMessage().contains("full response"), e.getMessage());
+      return;
+    }
+    assertTrue(sample.getGauges().get("connections.current") >= 1, sample.getGauges().toString());
+    assertTrue(sample.getCounters().get("operations.commands") > 0, sample.getCounters().toString());
+    assertTrue(sample.getGauges().containsKey("cache MB.used"), "WiredTiger: " + sample.getGauges());
+  }
+
+  @Test
   void setupCommandsWork() throws Exception {
     assertTrue(adapter.execute(target(), "create").contains("contract_test"));
     insertTen();

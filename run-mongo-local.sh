@@ -6,6 +6,7 @@
 #   ./run-mongo-local.sh --stall-demo  # 3-minute run in which one user hangs on purpose,
 #                                   # to show a stalled thread abandoned and recovering
 #   ./run-mongo-local.sh --profile-demo  # 3-minute run with a load profile: ramp, hold, spike
+#   ./run-mongo-local.sh --breaking-point  # steps the rate up until the SLOs fail: the highest rate held
 #   ./run-mongo-local.sh --tests    # unit tests, including the ones that need a server
 #   ./run-mongo-local.sh --build    # rebuild the jar first (after changing the code)
 #   ./run-mongo-local.sh --no-browser  # don't open the telemetry page (it opens by default from a terminal)
@@ -18,7 +19,7 @@ set -e
 STRESS_HOME="$(cd "$(dirname "$0")" && pwd)"
 URI="${MONGODB_URI:-mongodb://localhost:27017}"
 
-tests=false build=false soak=false stall_demo=false profile_demo=false
+tests=false build=false soak=false stall_demo=false profile_demo=false breaking_point=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --soak) soak=true ;;
@@ -26,8 +27,9 @@ while [ $# -gt 0 ]; do
     --build) build=true ;;
     --stall-demo) stall_demo=true ;;
     --profile-demo) profile_demo=true ;;
+    --breaking-point) breaking_point=true ;;
     --no-browser) export STAMPEDE_NO_BROWSER=1 ;;   # don't open the telemetry page
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) break ;;
   esac
   shift
@@ -65,6 +67,9 @@ if $soak; then
 fi
 if $profile_demo; then
   config=config/samples/mongodb/mongo-profile-config.xml
+fi
+if $breaking_point; then
+  config=config/samples/mongodb/mongo-breaking-point-config.xml
 fi
 if ! $stall_demo; then
   exec ./run-sample.sh -s "$config" "$@"

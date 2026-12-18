@@ -174,6 +174,8 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
         statsTable(telemetryData), true)));
     httpServer.createContext("/TelemetryItem", this::handleItem);
     httpServer.createContext("/telemetry.json", this::handleJson);
+    httpServer.createContext("/metrics", ex -> respond(ex, 200, PrometheusExport.CONTENT_TYPE,
+        PrometheusExport.render(telemetryData)));
     reports.register(httpServer);
     control.register(httpServer);
     httpServer.start();

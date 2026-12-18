@@ -52,6 +52,7 @@ On a recent laptop it takes about 10 seconds. The setup loads 10,800 documents a
 | `--soak` | A 15-minute run (`mongo-soak-config.xml`); watch `http://localhost:26669/Stats`. |
 | `--stall-demo` | A 3-minute run in which one user hangs on purpose, to show the stall watchdog (`mongo-stall-demo-config.xml`). |
 | `--profile-demo` | A 3-minute run with a load profile: 200 operations a second, a ramp to 2000, a spike to 6000 and recovery (`mongo-profile-config.xml`). Open the report it prints at the end. |
+| `--breaking-point` | A breaking-point search: the MongoDB mix from 1000 operations a second, 50% more every 15 s, until a step misses the SLOs (p99 over 20 ms or errors over 0.1%) or cannot be kept up (`mongo-breaking-point-config.xml`). It prints the highest rate held; the report's Breaking point section lists every step. |
 | `--no-browser` | Doesn't open the telemetry page in your browser. By default, a run started from a terminal opens `http://localhost:26669/` once it is up. `STAMPEDE_NO_BROWSER=1` turns that off for good. |
 | `--build` | Rebuilds the jar first. Use it after changing the Java code, because otherwise the existing jar is used. |
 | `--tests` | Runs the unit tests (`mvn verify`) instead, including the MongoDB tests that need a server. The tests use their own databases, `stampede_contract` and `stampede_testers`. |
@@ -121,6 +122,10 @@ mongosh stampede_shop --eval 'db.orders.countDocuments(); db.orders.findOne()'
 telnet localhost 26666     # control port: status, stats, help, shutdown
 open http://localhost:26669/   # live telemetry page
 ```
+
+`http://localhost:26669/metrics` has the same figures for Prometheus, including the server's own statistics (`stampede_db_server_*`).
+
+Every run also samples the MongoDB server itself (`serverStatus`) every 5 seconds: connections, queued operations, cache, and reads, writes and network traffic per second. They go into the run's `server-metrics.jsonl` and the report's **Database server** charts, so you can see whether the server or the load generator ran out first. On Atlas's free M0 tier the database user may not run `serverStatus`, so the run prints one note and carries on without them.
 
 ## 7. Running a single test
 

@@ -53,9 +53,24 @@ public class ResponseTimeStats {
   private final Map<String, OperationStats> operations = new ConcurrentHashMap<>();
   private volatile long startMillis = System.currentTimeMillis();
 
+  /** Also given every operation recorded in {@link #global()}, while set (a breaking-point search's step). */
+  private static volatile ResponseTimeStats window;
+
   /** The process-wide statistics shared by all testers. */
   public static ResponseTimeStats global() {
     return GLOBAL;
+  }
+
+  /**
+   * Sets statistics that also receive everything recorded in
+   * {@link #global()}, or null for none: a window over part of a run that
+   * can be reset on its own, such as one step of a breaking-point search.
+   */
+  public static void setWindow(ResponseTimeStats w) {
+    if (w == GLOBAL) {
+      throw new IllegalArgumentException("the window cannot be the global statistics");
+    }
+    window = w;
   }
 
   /** Records an operation timed in milliseconds (service time only). */
@@ -72,6 +87,10 @@ public class ResponseTimeStats {
    */
   public void recordNanos(String operation, long serviceNanos, long responseNanos, boolean success) {
     stats(operation).record(serviceNanos, responseNanos, success);
+    ResponseTimeStats w = window;
+    if (w != null && this == GLOBAL) {
+      w.recordNanos(operation, serviceNanos, responseNanos, success);
+    }
   }
 
   public void record(String operation, ResultsLogEntry entry) {
@@ -85,6 +104,10 @@ public class ResponseTimeStats {
    */
   public void recordSkipped(String operation, long skipped) {
     stats(operation).skip(skipped);
+    ResponseTimeStats w = window;
+    if (w != null && this == GLOBAL) {
+      w.recordSkipped(operation, skipped);
+    }
   }
 
   private OperationStats stats(String operation) {

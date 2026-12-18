@@ -66,6 +66,7 @@ import org.stressframework.db.DatabaseException;
 import org.stressframework.db.ErrorCategory;
 import org.stressframework.db.Target;
 import org.stressframework.db.querygen.QueryDialect;
+import org.stressframework.results.ServerSample;
 import org.stressframework.util.XmlUtils;
 
 /**
@@ -511,6 +512,69 @@ public class MongoDbAdapter implements DatabaseAdapter {
     } catch (RuntimeException e) {
       return false;
     }
+  }
+
+  private static final double MB = 1024 * 1024;
+
+  /**
+   * From {@code serverStatus}: connections, queued and active operations,
+   * WiredTiger cache, resident memory, and counters of operations, documents
+   * and network traffic. Needs the {@code serverStatus} action (the
+   * {@code clusterMonitor} role); Atlas's free tier does not allow it.
+   */
+  @Override
+  public ServerSample serverMetrics() throws DatabaseException {
+    Document st;
+    try {
+      st = client().getDatabase("admin").runCommand(new Document("serverStatus", 1));
+    } catch (MongoCommandException e) {
+      // its own words, without the full response the message goes on with
+      throw new DatabaseException(classify(e), "serverStatus: " + e.getErrorMessage(), e);
+    }
+    return new ServerSample()
+        .gauge("connections.current", num(st, "connections", "current"))
+        .gauge("connections.active", num(st, "connections", "active"))
+        .gauge("queued.readers", num(st, "globalLock", "currentQueue", "readers"))
+        .gauge("queued.writers", num(st, "globalLock", "currentQueue", "writers"))
+        .gauge("cache MB.used", scaled(num(st, "wiredTiger", "cache", "bytes currently in the cache"), MB))
+        .gauge("cache MB.dirty", scaled(num(st, "wiredTiger", "cache", "tracked dirty bytes in the cache"), MB))
+        .gauge("memory MB.resident", num(st, "mem", "resident"))
+        .counter("operations.reads", sum(num(st, "opcounters", "query"), num(st, "opcounters", "getmore")))
+        .counter("operations.writes", sum(num(st, "opcounters", "insert"), num(st, "opcounters", "update"),
+            num(st, "opcounters", "delete")))
+        .counter("operations.commands", num(st, "opcounters", "command"))
+        .counter("documents.returned", num(st, "metrics", "document", "returned"))
+        .counter("documents.written", sum(num(st, "metrics", "document", "inserted"),
+            num(st, "metrics", "document", "updated"), num(st, "metrics", "document", "deleted")))
+        .counter("network MB.in", scaled(num(st, "network", "bytesIn"), MB))
+        .counter("network MB.out", scaled(num(st, "network", "bytesOut"), MB));
+  }
+
+  /** The number at {@code path} in {@code doc}, or null. */
+  static Number num(Document doc, String... path) {
+    Object v = doc;
+    for (String key : path) {
+      if (!(v instanceof Document)) {
+        return null;
+      }
+      v = ((Document) v).get(key);
+    }
+    return v instanceof Number ? (Number) v : null;
+  }
+
+  private static Number scaled(Number n, double divisor) {
+    return n == null ? null : n.doubleValue() / divisor;
+  }
+
+  /** The sum of those present, or null if none is. */
+  private static Number sum(Number... values) {
+    Double total = null;
+    for (Number n : values) {
+      if (n != null) {
+        total = (total == null ? 0 : total) + n.doubleValue();
+      }
+    }
+    return total;
   }
 
   @Override

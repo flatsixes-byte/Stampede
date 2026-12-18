@@ -13,7 +13,7 @@
 package org.stressframework.results;
 
 /** CSV and JSON formatting for the run results files. */
-final class Csv {
+public final class Csv {
 
   private Csv() {
   }
@@ -38,12 +38,12 @@ final class Csv {
   }
 
   /** Milliseconds with microsecond precision. */
-  static String millis(double ms) {
+  public static String millis(double ms) {
     return millis(Math.round(ms * 1_000_000.0));
   }
 
   /** A JSON string literal. */
-  static String json(String s) {
+  public static String json(String s) {
     if (s == null) {
       return "null";
     }
