@@ -13,6 +13,7 @@
 package org.stressframework.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -70,6 +71,35 @@ class LoadProfileTest {
     assertEquals(Double.POSITIVE_INFINITY, p.advance(0, 1_000_000));
     LoadProfile fromZero = profile("<load><stage duration='10' rate='0' to-rate='100'/></load>");
     assertEquals(Math.sqrt(2 * 1 / 10.0), fromZero.advance(0, 1), 1e-9, "a ramp from 0 starts promptly");
+  }
+
+  @Test
+  void aSearchStepsTheRateUp() throws Exception {
+    LoadProfile p = profile("<load><search start='100' step='100' step-duration='30s' max-rate='450'/></load>");
+    assertEquals(4, p.getStageCount(), "100, 200, 300, 400: 500 is over max-rate");
+    assertEquals(400, p.stageRate(3), 1e-9);
+    assertEquals(90, p.stageStart(3), 1e-9);
+    assertEquals(120, p.getTotalSeconds(), 1e-9);
+    assertEquals(5, p.getSearch().getSettleSeconds(), 1e-9, "a fifth of the step, at most 5 s");
+
+    LoadProfile pct = profile("<load><search start='500' step='50%' step-duration='10s' settle='1s'"
+        + " max-rate='2000'/></load>");
+    assertEquals(4, pct.getStageCount(), "500, 750, 1125, 1688");
+    assertEquals(1688, pct.stageRate(3), 1e-9, "percentage steps are rounded to whole rates");
+    assertEquals(1, pct.getSearch().getSettleSeconds(), 1e-9);
+    assertTrue(pct.getSearch().toString().contains("50% higher each 10s, up to 2000/s"), pct.getSearch().toString());
+    assertNull(profile("<load><stage duration='1' rate='5'/></load>").getSearch());
+  }
+
+  @Test
+  void rejectsBadSearches() {
+    assertThrows(IllegalArgumentException.class, () -> profile("<load><search start='100' step-duration='5s' max-rate='200'/></load>"));
+    assertThrows(IllegalArgumentException.class, () -> profile("<load><search start='300' step='1' step-duration='5s' max-rate='200'/></load>"));
+    assertThrows(IllegalArgumentException.class, () -> profile("<load><search start='1' step='1' step-duration='5s' settle='5s' max-rate='2'/></load>"));
+    assertThrows(IllegalArgumentException.class, () -> profile("<load><search start='1' step='1' step-duration='1s' max-rate='5000'/></load>"),
+        "more than 1000 steps");
+    assertThrows(IllegalArgumentException.class, () -> profile("<load><search start='1' step='1' step-duration='5s' max-rate='2'/>"
+        + "<stage duration='1' rate='1'/></load>"));
   }
 
   @Test

@@ -55,6 +55,7 @@ import org.stressframework.util.XmlUtils;
  *   &lt;results-dir&gt;${STRESS_HOME}/results&lt;/results-dir&gt;  &lt;!-- a folder per run is made here --&gt;
  *   &lt;operations-log&gt;true&lt;/operations-log&gt;  &lt;!-- every operation to operations.csv.gz --&gt;
  *   &lt;warm-up&gt;60&lt;/warm-up&gt;              &lt;!-- seconds left out of the statistics --&gt;
+ *   &lt;server-metrics&gt;5&lt;/server-metrics&gt;  &lt;!-- seconds between samples of the database server's own statistics; 0: none --&gt;
  *   &lt;slos&gt;                              &lt;!-- pass/fail limits checked at the end (exit code 3) --&gt;
  *     &lt;slo operation="mongo-mix" p99-ms="10" error-rate="0.1%"/&gt;
  *   &lt;/slos&gt;
@@ -95,6 +96,7 @@ public class StressConfig {
   private String resultsDir;
   private boolean operationsLog = true;
   private long warmUpSeconds;
+  private double serverMetricsSeconds = 5;
   private final List<Slo> slos = new ArrayList<>();
 
   public StressConfig() {
@@ -136,6 +138,7 @@ public class StressConfig {
       case "results-dir": resultsDir = XmlUtils.isBlank(text) ? null : PathExpander.expand(text); break;
       case "operations-log": operationsLog = XmlUtils.parseBoolean(text, true); break;
       case "warm-up": warmUpSeconds = XmlUtils.parseLong(text, 0); break;
+      case "server-metrics": serverMetricsSeconds = Double.parseDouble(text.trim()); break;
       case "slos":
         for (Element slo : XmlUtils.childElements(e)) {
           slos.add(Slo.fromElement(slo));
@@ -221,6 +224,9 @@ public class StressConfig {
    */
   public long getWarmUpSeconds() { return warmUpSeconds; }
   public void setWarmUpSeconds(long s) { warmUpSeconds = s; }
+  /** Seconds between samples of the database server's own statistics; 0 for none. */
+  public double getServerMetricsSeconds() { return serverMetricsSeconds; }
+  public void setServerMetricsSeconds(double s) { serverMetricsSeconds = s; }
 
   /** The file this config was loaded from, or null. */
   public String getSourceFile() { return sourceFile; }

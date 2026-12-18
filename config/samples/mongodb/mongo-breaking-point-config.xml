@@ -1,0 +1,36 @@
+<!--
+  BREAKING-POINT SEARCH: how much of the mongo-mix workload can this server
+  take? crud-mix-breaking-point.xml steps the total rate up from 1000
+  operations a second, 50% more every 15 s. Each step must keep p99 response
+  time under 20 ms with under 0.1% errors (the SLOs below), and do at least
+  90% of its rate. The first step that fails ends the run, which reports
+  the highest rate held; the report's Breaking point section lists every
+  step. At most about 3 minutes.
+
+  Run it with ./run-mongo-local.sh and the breaking-point option. 32 users
+  share the schedule: if the break says "kept up with only", every user was
+  busy, so try more users (max-users) before blaming the server.
+-->
+<stress-config>
+  <connect-location>${STRESS_HOME}/config/samples/mongodb/connectInfo.xml</connect-location>
+  <min-users>32</min-users>
+  <max-users>32</max-users>
+  <total-users>32</total-users>
+  <max-minutes>6</max-minutes>
+  <telemetry-port>26667</telemetry-port>
+  <cmd-port>26666</cmd-port>
+  <watcher-port>26669</watcher-port>
+  <poll-interval>2</poll-interval>
+  <stats-interval>5</stats-interval>
+  <slos>                                 <!-- every step must meet these -->
+    <slo operation="mongo-mix-break" p99-ms="20" error-rate="0.1%"/>
+  </slos>
+
+  <setup-locations>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/setup.xml</setup-location>
+    <setup-location>${STRESS_HOME}/config/samples/mongodb/load-test.xml</setup-location>
+  </setup-locations>
+  <stress-tests>
+    <test-location>${STRESS_HOME}/config/samples/mongodb/crud-mix-breaking-point.xml</test-location>
+  </stress-tests>
+</stress-config>

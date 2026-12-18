@@ -97,6 +97,7 @@ public class DatabaseConnection implements AutoCloseable {
       adapter = mode == ConnectionMode.SHARED ? acquireShared() : openNew();
       connectCount++;
       ok = true;
+      ServerMetricsPoller.ensureStarted(adapterName, info);
       return adapter;
     } finally {
       long nanos = System.nanoTime() - start;

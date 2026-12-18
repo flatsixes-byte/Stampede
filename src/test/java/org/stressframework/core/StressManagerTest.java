@@ -129,6 +129,80 @@ class StressManagerTest {
     assertTrue(connects.stream().allMatch(r -> r.split(",")[2].equals("db.xml")), connects.toString());
   }
 
+  private String memoryCrudTest(String name, String database, String options) throws Exception {
+    return TestFiles.write(dir, name,
+        "<stresstest><testtype>CRUDTester</testtype><adapter>memory</adapter>"
+            + "<connection><database>" + database + "</database><options>" + options + "</options></connection>"
+            + "<target>orders</target><iterations>150</iterations><toscreen>false</toscreen>"
+            + "<parameters><param name='mode'>lifecycle</param></parameters>"
+            + "<record><field name='_id' type='long' key='true'>${SEQ}</field></record></stresstest>");
+  }
+
+  @Test
+  void theDatabaseServerIsSampledThroughTheRun() throws Exception {
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setTotalUsers(2);
+    config.setServerMetricsSeconds(0.1);
+    config.getTestLocations().add(memoryCrudTest("db.xml", "sampled", "<option name='latency-ms'>2</option>"));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests());
+
+    Path run = runFolder();
+    List<String> samples = Files.readAllLines(run.resolve("server-metrics.jsonl"));
+    assertTrue(samples.size() >= 3, samples.toString());
+    assertTrue(samples.get(0).startsWith("{\"time\":\"") && samples.get(0).contains("\"server\":\"(no hosts)\""),
+        samples.get(0));
+    String last = samples.get(samples.size() - 1);
+    assertTrue(last.contains("\"gauges\":{\"records.stored\":") && last.contains("\"counters\":{\"operations.done\":"),
+        last);
+    String summary = Files.readString(run.resolve("summary.json"));
+    assertTrue(summary.contains("\"server_metrics\": [{\"server\": \"(no hosts)\", \"adapter\": \"memory\","
+        + " \"interval_sec\": 0.1, \"samples\": " + samples.size() + ", \"note\": null}]"), summary);
+    assertTrue(Files.readString(run.resolve("report.html")).contains("\"server\":[{\"t\":"),
+        "the report has the samples");
+  }
+
+  @Test
+  void aServerThatRefusesItsStatisticsGetsOneNote() throws Exception {
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setTotalUsers(2);
+    config.setServerMetricsSeconds(0.1);
+    config.getTestLocations().add(memoryCrudTest("db.xml", "denied", "<option name='server-metrics'>denied</option>"));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests(), "the run carries on");
+
+    Path run = runFolder();
+    assertFalse(Files.exists(run.resolve("server-metrics.jsonl")));
+    String console = Files.readString(run.resolve("console.log"));
+    assertEquals(1, console.split("server metrics for", -1).length - 1, console);
+    assertTrue(console.contains("not allowed to read the server's statistics (the run carries on without them)"), console);
+    assertTrue(Files.readString(run.resolve("summary.json")).contains("\"samples\": 0, \"note\": \"cannot read"));
+  }
+
+  @Test
+  void noSamplesWhenTurnedOff() throws Exception {
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setTotalUsers(1);
+    config.setServerMetricsSeconds(0);
+    config.getTestLocations().add(memoryCrudTest("db.xml", "off", ""));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests());
+    assertFalse(Files.exists(runFolder().resolve("server-metrics.jsonl")));
+    assertFalse(Files.readString(runFolder().resolve("summary.json")).contains("server_metrics"));
+  }
+
   @Test
   void everyRunGetsAResultsFolderForAnalysis() throws Exception {
     StressConfig config = baseConfig();
@@ -208,6 +282,81 @@ class StressManagerTest {
     assertEquals(2, events.stream().filter(l -> l.contains(",STAGE,")).count(), events.toString());
     assertTrue(events.stream().anyMatch(l -> l.contains("200/s | SleepTester stage 2 of 2: hold 200/s for 1s")),
         events.toString());
+  }
+
+  @Test
+  void aBreakingPointSearchFindsTheHighestRateHeld() throws Exception {
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setMinUsers(1);
+    config.setMaxUsers(1); // one user sleeping 1-2 ms per operation manages at most ~700/s
+    config.setTotalUsers(1_000_000);
+    config.getSlos().add(new org.stressframework.results.Slo("SleepTester").limit("max-failures", "0"));
+    config.getTestLocations().add(profiledTest("search.xml", "<load arrivals='even'>"
+        + "<search start='50' step='100%' step-duration='1s' settle='0.2s' max-rate='6400'/></load>"));
+
+    long start = System.nanoTime();
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests(), "finding the breaking point is the result, not a failure");
+    double seconds = (System.nanoTime() - start) / 1e9;
+
+    String summary = Files.readString(runFolder().resolve("summary.json"));
+    java.util.regex.Matcher m = java.util.regex.Pattern
+        .compile("\"held_rate\": (\\d+), \"broke_at_rate\": (\\d+)").matcher(summary);
+    assertTrue(m.find(), summary);
+    double held = Double.parseDouble(m.group(1));
+    double broke = Double.parseDouble(m.group(2));
+    assertTrue(held >= 100 && broke == held * 2, "held " + held + "/s, broke at " + broke + "/s: " + summary);
+    assertTrue(broke <= 3200, "one user cannot keep up with " + broke + "/s: " + summary);
+    assertTrue(summary.contains("\"outcome\": \"BREAKING POINT: SleepTester held "), summary);
+    assertTrue(summary.contains("kept up with only"), summary);
+    assertTrue(seconds < 15, "the run stops at the break, not at max-rate: " + seconds + " s");
+    List<String> events = Files.readAllLines(runFolder().resolve("events.csv"));
+    assertTrue(events.stream().anyMatch(l -> l.contains(",STEP,") && l.contains("50/s PASS")), events.toString());
+    assertTrue(events.stream().anyMatch(l -> l.contains(",STEP,") && l.contains("FAIL")), events.toString());
+  }
+
+  @Test
+  void aSearchWithoutABreakSaysSo() throws Exception {
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setMinUsers(2);
+    config.setMaxUsers(2);
+    config.setTotalUsers(1_000_000);
+    config.getTestLocations().add(profiledTest("easy.xml", "<load arrivals='even'>"
+        + "<search start='20' step='20' step-duration='1s' max-rate='40'/></load>"));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests());
+
+    String summary = Files.readString(runFolder().resolve("summary.json"));
+    assertTrue(summary.contains("\"held_rate\": 40, \"broke_at_rate\": null"), summary);
+    assertTrue(summary.contains("\"outcome\": \"NO BREAKING POINT"), summary);
+  }
+
+  @Test
+  void aSearchStepFailsOnTheSlos() throws Exception {
+    StressConfig config = baseConfig();
+    config.setTelemetryPort(StressConfig.DISABLED);
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setMinUsers(2);
+    config.setMaxUsers(2);
+    config.setTotalUsers(1_000_000);
+    config.getSlos().add(new org.stressframework.results.Slo("SleepTester").limit("p99-ms", "0.5")); // sleeps 1-2 ms
+    config.getTestLocations().add(profiledTest("search-slo.xml", "<load arrivals='even'>"
+        + "<search start='20' step='20' step-duration='1s' max-rate='100'/></load>"));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests());
+
+    String summary = Files.readString(runFolder().resolve("summary.json"));
+    assertTrue(summary.contains("\"held_rate\": null") && summary.contains("\"broke_at_rate\": 20"), summary);
+    assertTrue(summary.contains("SleepTester p99-ms") && summary.contains("no step held"), summary);
   }
 
   @Test
@@ -303,6 +452,11 @@ class StressManagerTest {
       assertTrue(json.contains("\"StressManager.minusers\":\"1\""), json);
       String threads = get(http, httpPort, "/TelemetryList");
       assertTrue(threads.contains("SleepTester"), threads);
+      waitFor(() -> get(http, httpPort, "/metrics").contains("\nstampede_users_min 1\n"), 5000);
+      HttpResponse<String> metrics = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + httpPort + "/metrics"))
+          .build(), HttpResponse.BodyHandlers.ofString());
+      assertEquals("text/plain; version=0.0.4; charset=utf-8", metrics.headers().firstValue("Content-Type").orElse(""));
+      assertTrue(metrics.body().contains("# TYPE stampede_users_running gauge\nstampede_users_running 2\n"), metrics.body());
 
       try (CommandClient client = new CommandClient("localhost", cmdPort)) {
         client.connect();

@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.LongAdder;
 
 import org.stressframework.db.DatabaseAdapter;
 import org.stressframework.db.DatabaseConnectionInfo;
@@ -27,6 +28,7 @@ import org.stressframework.db.ErrorCategory;
 import org.stressframework.db.Records;
 import org.stressframework.db.Target;
 import org.stressframework.db.querygen.QueryDialect;
+import org.stressframework.results.ServerSample;
 
 /**
  * A thread-safe in-memory database, used to try out the database testers
@@ -42,6 +44,8 @@ import org.stressframework.db.querygen.QueryDialect;
  * <p>Connection options: {@code latency-ms} (simulated latency per
  * operation, default 0) and {@code failure-rate} (0.0-1.0 chance an
  * operation fails with a simulated timeout, default 0).
+ * {@code server-metrics=denied} makes {@link #serverMetrics()} refuse, as a
+ * database user without the right to read the server's statistics would.
  *
  * <p>Commands for {@code SetupTester}: {@code create}, {@code drop},
  * {@code clear}, {@code count}, {@code drop-database}.
@@ -54,7 +58,12 @@ public class InMemoryAdapter implements DatabaseAdapter {
   private static final ConcurrentMap<String, ConcurrentMap<String, ConcurrentMap<Object, Map<String, Object>>>> DATABASES =
       new ConcurrentHashMap<>();
 
+  /** Operations on each database, for {@link #serverMetrics()}. */
+  private static final ConcurrentMap<String, LongAdder> OPERATIONS = new ConcurrentHashMap<>();
+
   private volatile ConcurrentMap<String, ConcurrentMap<Object, Map<String, Object>>> db;
+  private LongAdder operations;
+  private boolean metricsDenied;
   private String databaseName;
   private long latencyMillis;
   private double failureRate;
@@ -73,7 +82,24 @@ public class InMemoryAdapter implements DatabaseAdapter {
     databaseName = name == null || name.isEmpty() ? "default" : name;
     latencyMillis = info.getIntOption("latency-ms", 0);
     failureRate = info.getDoubleOption("failure-rate", 0.0);
+    metricsDenied = "denied".equalsIgnoreCase(info.getOption("server-metrics", ""));
     db = DATABASES.computeIfAbsent(databaseName, n -> new ConcurrentHashMap<>());
+    operations = OPERATIONS.computeIfAbsent(databaseName, n -> new LongAdder());
+  }
+
+  /** Records stored and operations done on this database, by every adapter using it. */
+  @Override
+  public ServerSample serverMetrics() throws DatabaseException {
+    if (metricsDenied) {
+      throw new DatabaseException(ErrorCategory.AUTHENTICATION, "not allowed to read the server's statistics");
+    }
+    long records = 0;
+    for (Map<Object, Map<String, Object>> c : db.values()) {
+      records += c.size();
+    }
+    return new ServerSample()
+        .gauge("records.stored", records)
+        .counter("operations.done", operations.sum());
   }
 
   @Override
@@ -93,6 +119,9 @@ public class InMemoryAdapter implements DatabaseAdapter {
 
   /** Simulated latency and failures. */
   private void simulate() throws DatabaseException, InterruptedException {
+    if (operations != null) {
+      operations.increment();
+    }
     if (latencyMillis > 0) {
       Thread.sleep(latencyMillis);
     }

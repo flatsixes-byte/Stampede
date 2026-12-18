@@ -37,6 +37,15 @@ import org.w3c.dom.Element;
  * ramps there from the previous stage's rate (or from {@code rate} when it
  * has both). {@code arrivals} is {@code poisson} (random gaps, the way
  * independent users arrive; the default) or {@code even}.
+ *
+ * <p>A breaking-point search holds rising rates in steps until one misses
+ * the stress config's SLOs or cannot be kept up (see {@link Search}):
+ *
+ * <pre>
+ * &lt;load&gt;
+ *   &lt;search start="500" step="50%" step-duration="20s" max-rate="50000"/&gt;
+ * &lt;/load&gt;
+ * </pre>
  */
 public final class LoadProfile {
 
@@ -56,15 +65,82 @@ public final class LoadProfile {
     }
   }
 
+  /**
+   * A breaking-point search: steps from {@code start} operations a second,
+   * each {@code step} higher ({@code 500}) or a percentage higher
+   * ({@code 50%}), held for {@code step-duration}, up to {@code max-rate}.
+   * Each step is judged on its own statistics, from {@code settle} into the
+   * step (default: a fifth of the step, at most 5 s) to its end.
+   */
+  public static final class Search {
+    final double start;
+    final double step;
+    final boolean stepIsPercent;
+    final double stepSeconds;
+    final double maxRate;
+    final double settleSeconds;
+
+    Search(double start, double step, boolean stepIsPercent, double stepSeconds, double maxRate,
+           double settleSeconds) {
+      if (!(start > 0) || !(step > 0) || !(maxRate >= start)) {
+        throw new IllegalArgumentException("<search> needs start > 0, step > 0 and max-rate >= start");
+      }
+      if (!(settleSeconds >= 0) || settleSeconds >= stepSeconds) {
+        throw new IllegalArgumentException("<search settle> must be shorter than step-duration");
+      }
+      this.start = start;
+      this.step = step;
+      this.stepIsPercent = stepIsPercent;
+      this.stepSeconds = stepSeconds;
+      this.maxRate = maxRate;
+      this.settleSeconds = settleSeconds;
+    }
+
+    /** The rates to try, in order. */
+    List<Double> rates() {
+      List<Double> rates = new ArrayList<>();
+      for (double r = start; r <= maxRate * (1 + 1e-9); ) {
+        rates.add(r);
+        double next = stepIsPercent ? r * (1 + step / 100.0) : r + step;
+        // whole numbers read better in reports: round percentage steps
+        r = stepIsPercent && next >= 10 ? Math.round(next) : next;
+        if (rates.size() > 1000) {
+          throw new IllegalArgumentException("<search> would take more than 1000 steps: raise step or lower max-rate");
+        }
+      }
+      return rates;
+    }
+
+    public double getSettleSeconds() {
+      return settleSeconds;
+    }
+
+    public double getStepSeconds() {
+      return stepSeconds;
+    }
+
+    @Override
+    public String toString() {
+      return "from " + rate(start) + "/s, " + (stepIsPercent ? rate(step) + "% higher" : rate(step) + "/s higher")
+          + " each " + duration(stepSeconds) + ", up to " + rate(maxRate) + "/s";
+    }
+  }
+
   private final Arrivals arrivals;
   private final List<Stage> stages;
   private final double totalSeconds;
+  private final Search search;
 
   LoadProfile(Arrivals arrivals, List<Stage> stages) {
+    this(arrivals, stages, null);
+  }
+
+  LoadProfile(Arrivals arrivals, List<Stage> stages, Search search) {
     if (stages.isEmpty()) {
       throw new IllegalArgumentException("<load> needs at least one <stage>");
     }
     this.arrivals = arrivals;
+    this.search = search;
     this.stages = Collections.unmodifiableList(new ArrayList<>(stages));
     double t = 0;
     for (Stage s : stages) {
@@ -82,9 +158,21 @@ public final class LoadProfile {
       case "even": arrivals = Arrivals.EVEN; break;
       default: throw new IllegalArgumentException("<load arrivals=\"" + a + "\">: expected poisson or even");
     }
+    List<Element> children = XmlUtils.childElements(e);
+    if (children.size() == 1 && "search".equals(children.get(0).getTagName())) {
+      Search search = searchFrom(children.get(0));
+      List<Stage> steps = new ArrayList<>();
+      for (double r : search.rates()) {
+        steps.add(new Stage(search.stepSeconds, r, r));
+      }
+      return new LoadProfile(arrivals, steps, search);
+    }
     List<Stage> stages = new ArrayList<>();
     double previous = 0;
-    for (Element s : XmlUtils.childElements(e)) {
+    for (Element s : children) {
+      if ("search".equals(s.getTagName())) {
+        throw new IllegalArgumentException("a <load> with a <search> holds nothing else");
+      }
       if (!"stage".equals(s.getTagName())) {
         throw new IllegalArgumentException("<load> holds only <stage> elements, not <" + s.getTagName() + ">");
       }
@@ -100,6 +188,28 @@ public final class LoadProfile {
       previous = to;
     }
     return new LoadProfile(arrivals, stages);
+  }
+
+  private static Search searchFrom(Element s) {
+    String step = s.getAttribute("step").trim();
+    if (step.isEmpty()) {
+      throw new IllegalArgumentException("<search> needs a step (e.g. 500, or 50%)");
+    }
+    boolean percent = step.endsWith("%");
+    double stepValue = nonNegative(percent ? step.substring(0, step.length() - 1).trim() : step);
+    double stepSeconds = parseDuration(s.getAttribute("step-duration"));
+    String settle = s.getAttribute("settle").trim();
+    double settleSeconds = settle.isEmpty() ? Math.min(5, stepSeconds / 5) : parseSettle(settle);
+    String start = s.getAttribute("start").trim();
+    String max = s.getAttribute("max-rate").trim();
+    if (start.isEmpty() || max.isEmpty()) {
+      throw new IllegalArgumentException("<search> needs start and max-rate");
+    }
+    return new Search(nonNegative(start), stepValue, percent, stepSeconds, nonNegative(max), settleSeconds);
+  }
+
+  private static double parseSettle(String text) {
+    return "0".equals(text) ? 0 : parseDuration(text);
   }
 
   private static double nonNegative(String v) {
@@ -133,6 +243,21 @@ public final class LoadProfile {
     return arrivals;
   }
 
+  /** The breaking-point search this profile was made from, or null. */
+  public Search getSearch() {
+    return search;
+  }
+
+  /** When stage {@code i} starts, in seconds into the profile. */
+  public double stageStart(int i) {
+    return stageEnd(i) - stages.get(i).seconds;
+  }
+
+  /** The rate stage {@code i} ends at (a step's rate, in a search). */
+  public double stageRate(int i) {
+    return stages.get(i).to;
+  }
+
   public double getTotalSeconds() {
     return totalSeconds;
   }
@@ -154,7 +279,7 @@ public final class LoadProfile {
   }
 
   /** When stage {@code i} ends, in seconds into the profile. */
-  double stageEnd(int i) {
+  public double stageEnd(int i) {
     double end = 0;
     for (int k = 0; k <= i; k++) {
       end += stages.get(k).seconds;
@@ -221,7 +346,7 @@ public final class LoadProfile {
     return s.from == s.to ? rate(s.from) + "/s" : rate(s.from) + ">" + rate(s.to) + "/s";
   }
 
-  static String rate(double r) {
+  public static String rate(double r) {
     return r == Math.rint(r) ? Long.toString((long) r) : String.format(Locale.ROOT, "%.2f", r);
   }
 

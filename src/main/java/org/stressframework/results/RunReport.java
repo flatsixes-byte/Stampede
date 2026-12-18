@@ -106,6 +106,9 @@ public final class RunReport {
       }
       data.append('}');
     }
+    data.append("]");
+    data.append(",\"server\":[");
+    appendServerSamples(data, runDir.resolve("server-metrics.jsonl"), timeline.start);
     data.append("]}");
 
     // the data sits in a <script> element: "</" would end it early
@@ -148,6 +151,33 @@ public final class RunReport {
   }
 
   /** events.csv as maps keyed by its header. */
+  /** Each line of server-metrics.jsonl, with {@code t}: seconds from the start of the run. */
+  private static void appendServerSamples(StringBuilder data, Path file, LocalDateTime start) throws IOException {
+    if (!Files.isRegularFile(file)) {
+      return;
+    }
+    boolean first = true;
+    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+      line = line.trim();
+      if (!line.startsWith("{")) {
+        continue;
+      }
+      LocalDateTime t;
+      try {
+        t = parseTime(Json.str(Json.parseObject(line).get("time")));
+      } catch (RuntimeException e) {
+        continue; // a line cut short when the run was killed
+      }
+      if (t == null || start == null) {
+        continue;
+      }
+      double sec = Duration.between(start, t).toMillis() / 1000.0;
+      data.append(first ? "" : ",").append("{\"t\":").append(String.format(Locale.ROOT, "%.3f", sec))
+          .append(',').append(line.substring(1));
+      first = false;
+    }
+  }
+
   static List<Map<String, String>> readEvents(Path file) throws IOException {
     List<Map<String, String>> events = new ArrayList<>();
     if (!Files.isRegularFile(file)) {

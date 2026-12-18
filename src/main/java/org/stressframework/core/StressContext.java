@@ -101,15 +101,32 @@ public final class StressContext {
     return LOAD_SCHEDULES.computeIfAbsent(testFile, k -> new LoadSchedule(profile));
   }
 
+  /** The schedule of {@code testFile} if one of its users has started, else null. */
+  public static LoadSchedule findLoadSchedule(String testFile) {
+    return LOAD_SCHEDULES.get(testFile);
+  }
+
   /** True when {@code testFile} has a load profile that has ended: no more users are needed for it. */
   public static boolean isLoadFinished(String testFile) {
     LoadSchedule s = LOAD_SCHEDULES.get(testFile);
     return s != null && s.isFinished();
   }
 
+  private static volatile double serverMetricsSeconds;
+
+  /** Seconds between samples of the database server's own statistics (from the stress config); 0 for none. */
+  public static double getServerMetricsSeconds() {
+    return serverMetricsSeconds;
+  }
+
+  public static void setServerMetricsSeconds(double seconds) {
+    serverMetricsSeconds = seconds;
+  }
+
   /** Clears every service (used on shutdown and between tests). */
   public static void reset() {
     LOAD_SCHEDULES.clear();
+    serverMetricsSeconds = 0;
     telemetry = null;
     validationManager = null;
     commandProcessor = null;

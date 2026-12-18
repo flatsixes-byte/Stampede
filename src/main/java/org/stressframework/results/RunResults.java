@@ -45,6 +45,8 @@ import org.stressframework.util.TimeUtils;
  *   <tr><td>{@code events.csv}</td><td>stall watchdog events: STALLED, ABANDONED, RECOVERED</td></tr>
  *   <tr><td>{@code telemetry.jsonl}</td><td>one JSON snapshot of the telemetry data
  *       (response times, counts, stalls) per stats interval: a timeline</td></tr>
+ *   <tr><td>{@code server-metrics.jsonl}</td><td>the database server's own statistics
+ *       ({@link ServerSample}), sampled through the run when the adapter can read them</td></tr>
  *   <tr><td>{@code summary.csv}, {@code summary.json}</td><td>the statistics per operation and
  *       the run's details; rewritten every stats interval, final at the end</td></tr>
  *   <tr><td>{@code results.log}</td><td>the human-readable results log (unless the
@@ -73,7 +75,11 @@ public final class RunResults {
   private final OutputStream console;
   private volatile Supplier<Map<String, String>> extraSummary = Collections::emptyMap;
   private volatile List<Slo.SloResult> sloResults;
+  /** Further sections of summary.json, already JSON, in the order added. */
+  private final Map<String, String> sections = Collections.synchronizedMap(new java.util.LinkedHashMap<>());
   private boolean closed;
+  private Writer serverMetrics; // opened with the first sample
+  private final java.util.List<Runnable> closeHooks = new java.util.ArrayList<>();
 
   private RunResults(Path dir, String name, boolean logOperations) throws IOException {
     this.dir = dir;
@@ -154,6 +160,15 @@ public final class RunResults {
   /** The SLO results, written to summary.json (and shown in the report). */
   public void setSloResults(List<Slo.SloResult> results) {
     sloResults = results;
+  }
+
+  /**
+   * Adds (or replaces) a section of summary.json, e.g. a breaking-point
+   * search's steps. {@code json} must be a JSON value; the run report shows
+   * the sections it knows.
+   */
+  public void putSummarySection(String key, String json) {
+    sections.put(key, json);
   }
 
   /** Extra figures for summary.json, e.g. the stall watchdog's counts. */
@@ -245,6 +260,32 @@ public final class RunResults {
     }
   }
 
+  /** Appends a database server's sample to server-metrics.jsonl. */
+  synchronized void appendServerSample(String server, ServerSample sample) {
+    if (closed) {
+      return;
+    }
+    try {
+      if (serverMetrics == null) {
+        serverMetrics = writer(dir.resolve("server-metrics.jsonl"));
+      }
+      serverMetrics.write(sample.toJson(TimeUtils.isoTimestamp(System.currentTimeMillis()), server) + "\n");
+      serverMetrics.flush();
+    } catch (IOException e) {
+      originalErr.println("server-metrics.jsonl failed: " + e.getMessage());
+    }
+  }
+
+  /**
+   * Runs {@code hook} when the run closes, before the final summary is
+   * written: e.g. to stop sampling and add a summary section.
+   */
+  public void addCloseHook(Runnable hook) {
+    synchronized (closeHooks) {
+      closeHooks.add(hook);
+    }
+  }
+
   // ------------------------------------------------------------ summaries
 
   private static final String SUMMARY_HEADER = "operation,paced,count,failures,skipped,min_ms,mean_ms,"
@@ -311,6 +352,11 @@ public final class RunResults {
       }
       json.append("\n  ]");
     }
+    synchronized (sections) {
+      for (Map.Entry<String, String> e : sections.entrySet()) {
+        json.append(",\n  ").append(Csv.json(e.getKey())).append(": ").append(e.getValue());
+      }
+    }
     json.append(",\n  \"operations\": [\n").append(ops).append("\n  ]\n}\n");
     writeAtomically("summary.csv", csv.toString());
     writeAtomically("summary.json", json.toString());
@@ -345,6 +391,18 @@ public final class RunResults {
 
   /** Writes the final summary, closes every file and restores the console. Safe to call twice. */
   public void close() {
+    java.util.List<Runnable> hooks;
+    synchronized (closeHooks) {
+      hooks = new java.util.ArrayList<>(closeHooks);
+      closeHooks.clear();
+    }
+    for (Runnable hook : hooks) {
+      try {
+        hook.run();
+      } catch (RuntimeException e) {
+        originalErr.println("closing the run: " + e);
+      }
+    }
     synchronized (this) {
       if (closed) {
         return;
@@ -359,6 +417,11 @@ public final class RunResults {
     try {
       events.close();
       telemetry.close();
+      synchronized (this) {
+        if (serverMetrics != null) {
+          serverMetrics.close();
+        }
+      }
     } catch (IOException e) {
       originalErr.println("closing results failed: " + e.getMessage());
     }

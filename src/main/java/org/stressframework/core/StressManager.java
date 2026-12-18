@@ -69,6 +69,8 @@ public class StressManager implements CommandHandler {
   private int nextTestToStart = 0;
   private long loadStartNanos;
   private boolean warmingUp;
+  /** The breaking-point search, when a test's load profile is a {@code <search>}. */
+  private BreakingPointSearch search;
   private int lastCurrentRunning = -1;
   private long lastStatsMillis = System.currentTimeMillis();
 
@@ -224,6 +226,10 @@ public class StressManager implements CommandHandler {
       runSetupTests();
       loadStartNanos = System.nanoTime();
       warmingUp = config.getWarmUpSeconds() > 0;
+      search = findSearch();
+      if (search != null) {
+        search.start();
+      }
       startNextUserSet(maxUsers);
       System.out.println("Started The Tests");
       if (warmingUp) {
@@ -233,6 +239,7 @@ public class StressManager implements CommandHandler {
       while (!doShutdown && usersStarted.get() < config.getTotalUsers()) {
         Thread.sleep(untilNextCheck(poll));
         checkWarmUp();
+        tickSearch();
         if (allLoadProfilesFinished()) {
           System.out.println("every test's load profile has ended");
           break;
@@ -257,6 +264,7 @@ public class StressManager implements CommandHandler {
       // firing while load is still being applied
       while (updateRunning() > 0) {
         checkWarmUp();
+        tickSearch();
         threadMgr.reapFinished();
         System.out.println(TimeUtils.logTimestamp() + " waiting for " + lastCurrentRunning + " running test(s)");
         maybePublishStats(false);
@@ -276,7 +284,11 @@ public class StressManager implements CommandHandler {
       threadMgr.stopAllTests();
     } finally {
       maybePublishStats(true);
-      if (!checkSlos() && exitCode == 0) {
+      if (search != null) {
+        // a search's SLOs are judged step by step; finding the break is its result, not a failure
+        search.tick(System.nanoTime());
+        search.finish(run);
+      } else if (!checkSlos() && exitCode == 0) {
         exitCode = EXIT_SLO_FAILED;
       }
       shutdownServices();
@@ -367,13 +379,59 @@ public class StressManager implements CommandHandler {
     return !testFiles.isEmpty();
   }
 
-  /** The poll interval, shortened so the warm-up ends on time. */
+  /** The poll interval, shortened so the warm-up ends, and search steps are judged, on time. */
   private long untilNextCheck(long poll) {
-    if (!warmingUp) {
-      return poll;
+    long wait = poll;
+    long now = System.nanoTime();
+    if (warmingUp) {
+      wait = Math.min(wait, (loadStartNanos + config.getWarmUpSeconds() * 1_000_000_000L - now) / 1_000_000L);
     }
-    long left = (loadStartNanos + config.getWarmUpSeconds() * 1_000_000_000L - System.nanoTime()) / 1_000_000L;
-    return Math.max(10L, Math.min(poll, left));
+    long wake = search == null ? -1 : search.nextWakeNanos();
+    if (wake > 0) {
+      wait = Math.min(wait, (wake - now) / 1_000_000L + 1);
+    }
+    return Math.max(10L, wait);
+  }
+
+  /** The test whose load profile is a breaking-point {@code <search>}, or null; at most one may have one. */
+  private BreakingPointSearch findSearch() {
+    BreakingPointSearch found = null;
+    for (String file : testFiles) {
+      String path = PathExpander.expand(file);
+      TestData td;
+      try {
+        td = new TestData(path);
+      } catch (Exception e) {
+        continue; // the tester reports it when it starts
+      }
+      LoadProfile p = td.getLoadProfile();
+      if (p == null || p.getSearch() == null) {
+        continue;
+      }
+      if (found != null) {
+        throw new IllegalStateException("only one test may have a breaking-point <search>: " + file);
+      }
+      String op = td.getOperationName() != null ? td.getOperationName() : td.getTestType();
+      found = new BreakingPointSearch(path, op, p, config.getSlos(), msg -> {
+        System.out.println(msg);
+        if (runLog != null) {
+          runLog.logMessage(msg);
+        }
+      });
+    }
+    return found;
+  }
+
+  /** Judges search steps that are due; stops the run at the breaking point. */
+  private void tickSearch() {
+    if (search == null) {
+      return;
+    }
+    search.tick(System.nanoTime());
+    if (search.isBroken() && !doShutdown) {
+      System.out.println("breaking point found: stopping the run");
+      requestShutdown();
+    }
   }
 
   /** Ends the warm-up when it is over: the statistics start again from then. */
@@ -488,6 +546,9 @@ public class StressManager implements CommandHandler {
     String name = configFile == null ? "stress-run" : new File(configFile).getName();
     run = RunResults.start(config.getResultsDir() != null ? config.getResultsDir() : RunResults.defaultResultsDir(),
         name, config.isOperationsLog());
+    // database connections sample their server through the run (see DatabaseAdapter.serverMetrics)
+    org.stressframework.results.ServerSample.clear();
+    StressContext.setServerMetricsSeconds(config.getServerMetricsSeconds());
     if (config.getResultsLogfile() != null) {
       ResultsLoggers.saveExisting(config.getResultsLogfile());
       ResultsLoggers.setDefaultLogFile(config.getResultsLogfile());

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.stressframework.db.querygen.QueryDialect;
+import org.stressframework.results.ServerSample;
 
 /**
  * The database-specific part of database testing. The generic testers
@@ -39,6 +40,18 @@ public interface DatabaseAdapter extends AutoCloseable {
 
   /** The name test files use in {@code <adapter>}, e.g. {@code mongodb}. */
   String getName();
+
+  /**
+   * The database server's own statistics (connections, operations, cache,
+   * queues), sampled every few seconds through a run into
+   * {@code server-metrics.jsonl}, the report and {@code /metrics}. Called on
+   * an adapter of its own, opened for the purpose. Null, the default, when
+   * the adapter reads none. Throwing (e.g. a user not allowed to read them)
+   * stops the sampling for the run, with one note; the run carries on.
+   */
+  default ServerSample serverMetrics() throws Exception {
+    return null;
+  }
 
   /** Opens the connection or client. Called once before any operation. */
   void open(DatabaseConnectionInfo info) throws Exception;

@@ -28,7 +28,7 @@ While it runs:
 
 ```sh
 telnet localhost 26666         # control port: help, status, stats, maxusers 8, shutdown ...
-open http://localhost:26669/   # telemetry web page (also /telemetry.json), if it did not open itself
+open http://localhost:26669/   # telemetry web page (also /telemetry.json and /metrics), if it did not open itself
 ```
 
 To run one or more test files directly, without a stress config:
@@ -185,6 +185,7 @@ Scheduled tests add a trigger:
 | `poll-interval` | 15 | seconds between manager polls |
 | `stats-interval` | 60 | seconds between STATS lines and telemetry |
 | `warm-up` | 0 | seconds at the start of the load left out of the statistics, SLOs and summary. See [Warm-up](#warm-up) |
+| `server-metrics` | 5 | seconds between samples of the database server's own statistics; `0` turns them off. See [Database server metrics](#database-server-metrics) |
 | `output-interval` | | seconds between thread-state dumps |
 | `validation-threads` | 1 | size of the validation pool |
 | `max-time` | 60 | seconds before an operation counts as stalled; `0` turns it off; a test's `<maxtime>` overrides it. See [Stalls](#stalls-and-coordinated-omission) |
@@ -245,8 +246,9 @@ config (or first test file with `-t`), so runs are never mixed:
 ```
 results/2026-12-17_12-23-05_mongo-soak-config/
   operations.csv.gz   every operation: pass or fail, service and response time
-  events.csv          events: STALLED, ABANDONED, RECOVERED, STAGE, BEHIND, WARM-UP END, CONTROL
+  events.csv          events: STALLED, ABANDONED, RECOVERED, STAGE, STEP, BEHIND, WARM-UP END, CONTROL
   telemetry.jsonl     a snapshot of the telemetry data every stats interval
+  server-metrics.jsonl  the database server's own statistics, every few seconds
   summary.csv         final statistics, one row per operation
   summary.json        the same, plus the run's settings and stall counts
   results.log         the human-readable results log
@@ -270,6 +272,11 @@ not touched by `mvn clean` (it is ignored by git).
   `{"time": "...", "data": {"stats.mongo-mix.p99_ms": "4.83", ...}}`: the
   same data as `/telemetry.json`, taken every `stats-interval`, so response
   times, throughput and stall counts can be charted over the run.
+* **`server-metrics.jsonl`** has one sample of the database server's own
+  statistics per line, `{"time": "...", "server": "localhost:27017",
+  "gauges": {"connections.current": 99, ...}, "counters":
+  {"operations.reads": 27340290, ...}}`. See
+  [Database server metrics](#database-server-metrics).
 * **`summary.csv` / `summary.json`** are rewritten every stats interval and
   at the end, so even a run that dies has a summary.
 
@@ -370,6 +377,10 @@ be opened locally, attached or published anywhere. It shows:
   cumulative figures), so a slowdown in the middle of a soak shows where it
   happened. The latency chart switches to a log scale when a stall dwarfs
   everything else, and has a table view of every value,
+* for a [breaking-point search](#finding-the-breaking-point), every step
+  with its rate, the rate done, p50, p99 and why it failed,
+* the [database server's own statistics](#database-server-metrics) over
+  the run, on the same time axis,
 * the statistics for the whole run and the stall events.
 
 The end of the run prints its address, ready to paste into a browser:
@@ -400,6 +411,65 @@ its own (it connects to a run's telemetry whenever one starts):
 java -cp target/stampede-1.0-SNAPSHOT.jar org.stressframework.telemetry.TelemetryWatcher localhost 26667 26669 results
 open http://localhost:26669/Reports
 ```
+
+### Database server metrics
+
+A slow run is either the load generator or the server. To tell which,
+Stampede samples the database server's own statistics through the run,
+every 5 seconds (`<server-metrics>` in the stress config; `0` turns it
+off), on a connection of its own. They go into `server-metrics.jsonl`, the
+report's **Database server** section (charts on the same time axis as the
+operations, with stages and steps marked) and `/metrics`.
+
+From MongoDB (`serverStatus`): connections (current and active), queued
+readers and writers, WiredTiger cache in use and dirty, resident memory,
+and per second: reads, writes and commands, documents returned and
+written, and network traffic. Gauges are levels at the time; counters are
+turned into rates between two samples.
+
+Reading them needs the `serverStatus` action (MongoDB's `clusterMonitor`
+role). Where the user may not (Atlas's free M0 tier), the run prints one
+note, `server metrics for ...: cannot read the server's statistics:
+serverStatus: user is not allowed to do action [serverStatus] ...`, keeps
+it in `summary.json`, and carries on without them.
+
+Other adapters can supply their own by overriding
+`DatabaseAdapter.serverMetrics()` (see [Writing an adapter](#writing-an-adapter)).
+
+### Prometheus and OpenTelemetry
+
+The telemetry web server serves the run's figures in the Prometheus text
+format at `http://localhost:26669/metrics`, with no extra dependencies.
+Point Prometheus at it, or an OpenTelemetry collector's `prometheus`
+receiver to send them on to any OTLP backend:
+
+```yaml
+scrape_configs:
+  - job_name: stampede
+    scrape_interval: 15s
+    static_configs:
+      - targets: ['localhost:26669']
+```
+
+| Metric | Type | Labels |
+|---|---|---|
+| `stampede_operations_total`, `stampede_operation_failures_total`, `stampede_operations_skipped_total` | counter | `operation` |
+| `stampede_response_time_seconds` (0.5, 0.95, 0.99, 0.999, plus `_sum` and `_count`) | summary | `operation`, `quantile` |
+| `stampede_response_time_max_seconds` | gauge | `operation` |
+| `stampede_service_time_seconds` (paced operations: the operation alone) | gauge | `operation`, `quantile` |
+| `stampede_users_running`, `stampede_users_min`, `stampede_users_max` | gauge | |
+| `stampede_users_started_total` | counter | |
+| `stampede_threads_stalled_total`, `stampede_threads_abandoned_total`, `stampede_threads_recovered_total` | counter | |
+| `stampede_threads_abandoned` (still stuck) | gauge | |
+| `stampede_db_errors_total` | counter | `category` (timeout, connection, ...) |
+| `stampede_db_records_written_total` | counter | |
+| `stampede_db_server_*`, e.g. `stampede_db_server_connections_current`, `stampede_db_server_operations_reads_total` | gauge, counter | `server` |
+
+The quantiles are over the run so far (after any warm-up), as on the
+`/Stats` page, and are updated every `stats-interval`: set it to the
+scrape interval or less. For per-second figures use `rate()`, e.g.
+`rate(stampede_operations_total[1m])`. The watcher started on its own (see
+[Run reports](#run-reports-on-the-telemetry-page)) serves `/metrics` too.
 
 ### Results log and statistics
 
@@ -551,6 +621,52 @@ Waiting for a scheduled start is precise to a few microseconds: a plain
 sleep wakes late (macOS lets a timer fire up to 25% late to save power, a
 few milliseconds for an 80 ms sleep), which would be counted as response
 time, so Stampede naps in shrinking steps and spins for the last 0.1 ms.
+
+### Finding the breaking point
+
+How much load can the system take? A breaking-point search steps a test's
+rate up until a step fails, and reports the highest rate it held:
+
+```xml
+<!-- in the test file -->
+<load arrivals="poisson">
+  <search start="1000" step="50%" step-duration="15s" settle="3s" max-rate="100000"/>
+</load>
+
+<!-- in the stress config: what every step must meet -->
+<slos>
+  <slo operation="mongo-mix-break" p99-ms="20" error-rate="0.1%"/>
+</slos>
+```
+
+* The rate starts at `start` and rises by `step` each step: an amount
+  (`step="500"`), or a percentage (`step="50%"`: 1000, 1500, 2250 ...),
+  up to `max-rate`. Each step holds its rate for `step-duration`.
+* Each step is judged on **its own statistics**, from `settle` into the
+  step (default: a fifth of the step, at most 5 s, so the change of rate
+  settles first) to its end. It passes if it meets every `<slo>` and does
+  at least 90% of its rate. Response times are measured from the schedule,
+  so a system that cannot keep up shows rising response times too.
+* The first step that fails is the **breaking point**: the run stops
+  there, and prints and saves the result, e.g. `BREAKING POINT:
+  mongo-mix-break held 7595/s; at 11393/s it failed: ... p99-ms 1225 ms
+  (limit 20 ms)`. If every step passes, it says so: raise `max-rate`.
+* Each step's verdict is logged as a `STEP` event (marked on the report's
+  charts), and the run's `summary.json` has a `breaking_point` section with
+  every step. The report shows them in a **Breaking point** table. Finding
+  the break is the search's result, so the run's exit code is 0; the SLOs
+  are checked per step, not over the whole run.
+* "kept up with only ..." means the users could not start operations as
+  fast as the step asked. Either the system is too slow (response times
+  rise; see `BEHIND` events) or every user was busy: try more users
+  (`max-users`) before blaming the system.
+* One test in a run may have a `<search>`; other tests can run alongside it
+  as background load.
+
+`./run-mongo-local.sh --breaking-point` runs `mongo-breaking-point-config.xml`
+against your local MongoDB: the MongoDB mix from 1000 operations a second,
+50% more every 15 seconds, with 32 users, until p99 goes over 20 ms. It
+takes at most about 3 minutes.
 
 ### Warm-up
 
@@ -774,7 +890,9 @@ Samples: `config/samples/mongodb/`. `./run-sample.sh -s config/samples/mongodb/m
 
 Implement `org.stressframework.db.DatabaseAdapter`, which has these methods:
 `open`, `ping`, `insert`, `insertBatch` (optional), `read`, `update`,
-`delete`, `query`, `execute` (optional), `classify` and `close`. Then list
+`delete`, `query`, `execute` (optional), `classify`, `serverMetrics`
+(optional: the server's own statistics, see
+[Database server metrics](#database-server-metrics)) and `close`. Then list
 your class in `META-INF/services/org.stressframework.db.DatabaseAdapter`.
 The adapter is given a `DatabaseConnectionInfo` and never reads config files
 itself. Extend `AbstractDatabaseAdapterContractTest` (in the test sources)
