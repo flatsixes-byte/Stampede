@@ -83,14 +83,25 @@ class TelemetryWatcherStatsTest {
     data.put("abandoned.1.thread", "3");
     data.put("abandoned.1.operation", "mongo-crud");
     data.put("abandoned.1.status", "still stuck");
+    data.put("abandoned.1.testfile", "/home/x/config/samples/mongodb/crud-mix.xml");
     data.put("abandoned.2.thread", "5");
     data.put("abandoned.2.status", "recovered after 95.2s");
     String html = TelemetryWatcher.abandonedTable(data);
     assertTrue(html.contains("Abandoned threads"), html);
     assertTrue(html.contains("<td>mongo-crud</td>"), html);
+    assertTrue(html.contains(">crud-mix.xml</td>"), "the abandoned table shortens it too: " + html);
     assertTrue(html.contains("<td>recovered after 95.2s</td>"), html);
     assertTrue(html.indexOf("background:#fdd") < html.indexOf("recovered"), "only the stuck row is red: " + html);
     assertTrue(!html.contains("MongoCRUDTester"), html);
+  }
+
+  @Test
+  void testFilesShowTheirNameWithThePathOnHover() {
+    assertEquals("<td title=\"/home/x/config/samples/mongodb/crud-mix.xml\">crud-mix.xml</td>",
+        TelemetryWatcher.cell("testfile", "/home/x/config/samples/mongodb/crud-mix.xml"));
+    assertEquals("<td title=\"C:\\tests\\a.xml\">a.xml</td>", TelemetryWatcher.cell("testfile", "C:\\tests\\a.xml"));
+    assertEquals("<td>/not/a/file/column</td>", TelemetryWatcher.cell("operation", "/not/a/file/column"));
+    assertEquals("<td></td>", TelemetryWatcher.cell("testfile", ""));
   }
 
   @Test

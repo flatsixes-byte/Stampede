@@ -11,6 +11,7 @@
     <!-- <username>stampede</username> <password>${MONGODB_PASSWORD}</password> -->
     <server-selection-timeout>5000</server-selection-timeout>
     <max-pool-size>50</max-pool-size>
+    <connection-mode>per-thread</connection-mode>   <!-- a MongoClient per user: many connections on the server (shared: one for all) -->
     <!-- <write-concern>majority</write-concern> -->
     <!-- single-node replica set (needed for transactions): <direct-connection>true</direct-connection> -->
   </server>

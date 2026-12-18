@@ -51,6 +51,7 @@ public class DatabaseConnection implements AutoCloseable {
   private volatile DatabaseAdapter adapter;
   private String sharedKey;
   private long connectCount;
+  private volatile String testFile;
 
   public DatabaseConnection(String adapterName, DatabaseConnectionInfo info, ConnectionMode mode, String statsName) {
     this.adapterName = adapterName;
@@ -61,6 +62,11 @@ public class DatabaseConnection implements AutoCloseable {
 
   public String getAdapterName() {
     return adapterName;
+  }
+
+  /** The test file whose connects these are, for operations.csv.gz's test column. */
+  public void setTestFile(String testFile) {
+    this.testFile = testFile;
   }
 
   public DatabaseConnectionInfo getInfo() {
@@ -97,7 +103,7 @@ public class DatabaseConnection implements AutoCloseable {
       ResponseTimeStats.global().recordNanos(statsName + ".connect", nanos, -1L, ok);
       String thread = Thread.currentThread().getName();
       RunResults.logOperation(thread.startsWith("stress-") ? thread.substring("stress-".length()) : thread,
-          null, statsName + ".connect", ok, nanos, null);
+          testFile, statsName + ".connect", ok, nanos, null);
     }
   }
 

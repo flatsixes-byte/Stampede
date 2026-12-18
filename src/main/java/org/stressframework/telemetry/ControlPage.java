@@ -52,6 +52,13 @@ final class ControlPage {
       {"OFF", "OFF"}, {"SEVERE", "SEVERE (error)"}, {"WARNING", "WARNING (default)"}, {"INFO", "INFO"},
       {"FINE", "FINE (debug)"}, {"FINEST", "FINEST (trace)"}, {"ALL", "ALL"}};
 
+  private static final String DEFAULT_LOGGER = "org.mongodb.driver";
+
+  /** For a JavaScript string in double quotes inside a script element. */
+  private static String jsString(String s) {
+    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("<", "\\u003c");
+  }
+
   /** Loggers worth turning up. */
   private static final String[][] LOGGERS = {
       {"org.mongodb.driver", "all of the MongoDB driver"},
@@ -119,6 +126,7 @@ final class ControlPage {
       return;
     }
     String result = null;
+    String shownLogger = DEFAULT_LOGGER;
     if ("POST".equalsIgnoreCase(ex.getRequestMethod())) {
       Map<String, String> form = TelemetryWatcher.queryToMap(readBody(ex));
       if (!MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),
@@ -139,9 +147,12 @@ final class ControlPage {
         String source = "control page " + (client.isLoopbackAddress() ? "localhost" : client.getHostAddress());
         System.out.println(source + ": " + line);
         result = "<h2>" + TelemetryWatcher.esc(line) + "</h2><pre>" + TelemetryWatcher.esc(run(p, line, source)) + "</pre>";
+        if ("logging".equals(form.get("action"))) {
+          shownLogger = form.get("logger").trim(); // the one just set, at its new level
+        }
       }
     }
-    page(ex, 200, (result == null ? "" : result) + forms(p));
+    page(ex, 200, (result == null ? "" : result) + forms(p, shownLogger));
   }
 
   private static String readBody(HttpExchange ex) throws IOException {
@@ -216,7 +227,7 @@ final class ControlPage {
 
   // ---------------------------------------------------------------- the forms
 
-  private String forms(CommandProcessor p) {
+  private String forms(CommandProcessor p, String shownLogger) {
     StringBuilder b = new StringBuilder();
     b.append("<p>The control port's commands (<code>telnet localhost ").append(p.getPort())
         .append("</code>). Each change is logged as a CONTROL event and marked on the report's charts.</p>");
@@ -261,12 +272,32 @@ final class ControlPage {
             "Stop all threads", "Stop every running test thread?")))
         .append("</table>");
 
-    StringBuilder levels = new StringBuilder("<select name=\"level\" aria-label=\"level\">");
+    // the dropdown shows the logger's current level; the script below keeps it
+    // current as another logger is picked or typed
+    String current = org.stressframework.util.Logging.effectiveLevel(shownLogger);
+    StringBuilder levels = new StringBuilder("<select name=\"level\" id=\"loglevel\" aria-label=\"level\">");
+    boolean listed = false;
     for (String[] l : LEVEL_LABELS) {
-      levels.append("<option value=\"").append(l[0]).append('"').append(l[0].equals("FINE") ? " selected" : "")
+      listed |= l[0].equals(current);
+      levels.append("<option value=\"").append(l[0]).append('"').append(l[0].equals(current) ? " selected" : "")
           .append('>').append(l[1]).append("</option>");
     }
+    if (!listed) { // e.g. CONFIG or FINER, set from telnet
+      levels.append("<option selected>").append(TelemetryWatcher.esc(current)).append("</option>");
+    }
     levels.append("</select>");
+    StringBuilder known = new StringBuilder("{");
+    org.stressframework.util.Logging.explicitLevels().forEach((name, level) -> known.append(known.length() > 1 ? "," : "")
+        .append('"').append(jsString(name)).append("\":\"").append(jsString(level)).append('"'));
+    known.append('}');
+    String script = "<script>(function(){var known=" + known + ";"
+        + "var input=document.getElementById('logname'),select=document.getElementById('loglevel');"
+        + "function level(n){for(;;){if(known.hasOwnProperty(n))return known[n];if(n==='')return 'INFO';"
+        + "var i=n.lastIndexOf('.');n=i<0?'':n.slice(0,i);}}"
+        + "function show(){var l=level(input.value.trim());"
+        + "if(![].some.call(select.options,function(o){return o.value===l;})){var o=document.createElement('option');"
+        + "o.value=o.textContent=l;select.appendChild(o);}select.value=l;}"
+        + "input.addEventListener('input',show);input.addEventListener('change',show);})();</script>";
     StringBuilder loggers = new StringBuilder("<datalist id=\"loggers\">");
     for (String[] l : LOGGERS) {
       loggers.append("<option value=\"").append(l[0]).append("\">").append(TelemetryWatcher.esc(l[1])).append("</option>");
@@ -278,8 +309,8 @@ final class ControlPage {
         .append(TelemetryWatcher.esc(name)).append("</code> ").append(TelemetryWatcher.esc(level)));
     b.append("<h2>Logging and output</h2><table>")
         .append(row("Library logging level", loggers + form("logging",
-            "<input name=\"logger\" size=\"36\" list=\"loggers\" value=\"org.mongodb.driver\" aria-label=\"logger\"> "
-            + levels + " " + submit("Set"))
+            "<input name=\"logger\" id=\"logname\" size=\"36\" list=\"loggers\" value=\""
+            + TelemetryWatcher.esc(shownLogger) + "\" aria-label=\"logger\"> " + levels + " " + submit("Set")) + script
             + "<br><small>The MongoDB driver's and Quartz's logging, printed to the console (and the run's"
             + " console.log); WARNING by default. FINE on a busy run prints thousands of lines a second:"
             + " turn it up briefly, then back to WARNING. "

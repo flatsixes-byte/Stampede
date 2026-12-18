@@ -74,6 +74,28 @@ class DatabaseTestersTest {
     return tester;
   }
 
+  @Test
+  void connectionModeComesFromTheConnectionSettingsUnlessTheTestSetsIt() throws Exception {
+    String fromConnection = TestFiles.write(dir, "mode-conn.xml",
+        "<stresstest><testtype>CRUDTester</testtype><toscreen>false</toscreen><adapter>memory</adapter>"
+            + "<connection><database>testdb</database>"
+            + "<options><option name='connection-mode'>shared</option></options></connection>"
+            + "<target>orders</target><iterations>1</iterations>"
+            + "<parameters><param name='mode'>lifecycle</param></parameters>" + RECORD + "</stresstest>");
+    assertEquals(ConnectionMode.SHARED, ((DatabaseTester) run(fromConnection)).connection.getMode(),
+        "set once with the connection, not in every test file");
+
+    String testWins = TestFiles.write(dir, "mode-test.xml",
+        "<stresstest><testtype>CRUDTester</testtype><toscreen>false</toscreen><adapter>memory</adapter>"
+            + "<connection><database>testdb</database>"
+            + "<options><option name='connection-mode'>shared</option></options></connection>"
+            + "<target>orders</target><iterations>1</iterations>"
+            + "<parameters><param name='mode'>lifecycle</param><param name='connection-mode'>per-iteration</param>"
+            + "</parameters>" + RECORD + "</stresstest>");
+    assertEquals(ConnectionMode.PER_ITERATION, ((DatabaseTester) run(testWins)).connection.getMode(),
+        "a test's own setting wins");
+  }
+
   private static ResponseTimeStats.Summary stats(String op) {
     ResponseTimeStats.Summary s = ResponseTimeStats.global().summary(op);
     assertNotNull(s, "no stats recorded for " + op + "; have " + ResponseTimeStats.global().summaries().keySet());

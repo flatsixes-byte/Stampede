@@ -49,6 +49,10 @@ class ControlPageTest {
     processor.setBindAddress(InetAddress.getLoopbackAddress());
     processor.addHandler((cmd, line, out) -> {
       received.add(line);
+      if (cmd.equals("logging")) { // as StressManager does
+        org.stressframework.util.Logging.setLevel(CommandProcessor.arg(line, 1),
+            java.util.logging.Level.parse(CommandProcessor.arg(line, 2)));
+      }
       if (cmd.equals("maxusers")) {
         out.print("maxUsers " + CommandProcessor.arg(line, 1) + "\r\n");
       }
@@ -116,6 +120,18 @@ class ControlPageTest {
 
     post(form("token", token(), "action", "thread-stop", "n", "all"));
     assertTrue(received.contains("thread stop all"));
+  }
+
+  @Test
+  void theLoggingFormShowsTheLevelNow() throws Exception {
+    watcher.setCommandProcessor(processor);
+    String page = post(form("token", token(), "action", "logging", "logger", "org.example.page", "level", "FINE")).body();
+    assertTrue(page.contains("value=\"org.example.page\""), "the logger just set stays in the box");
+    assertTrue(page.contains("<option value=\"FINE\" selected>"), "at its new level, not the default");
+    assertTrue(page.contains("\"org.example.page\":\"FINE\""), "and the script knows it, for other loggers typed");
+
+    page = post(form("token", token(), "action", "logging", "logger", "org.example.page", "level", "WARNING")).body();
+    assertTrue(page.contains("<option value=\"WARNING\" selected>"), page);
   }
 
   @Test

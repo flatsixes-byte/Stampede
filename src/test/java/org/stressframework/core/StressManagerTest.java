@@ -107,6 +107,29 @@ class StressManagerTest {
   }
 
   @Test
+  void connectsAreLoggedWithTheirTestFile() throws Exception {
+    StressConfig config = baseConfig();
+    config.setCmdPort(StressConfig.DISABLED);
+    config.setWatcherPort(StressConfig.DISABLED);
+    config.setTotalUsers(1);
+    config.getTestLocations().add(TestFiles.write(dir, "db.xml",
+        "<stresstest><testtype>CRUDTester</testtype><adapter>memory</adapter>"
+            + "<connection><database>shop</database></connection><target>orders</target>"
+            + "<iterations>3</iterations><toscreen>false</toscreen><operation-name>orders</operation-name>"
+            + "<parameters><param name='mode'>lifecycle</param></parameters>"
+            + "<record><field name='_id' type='long' key='true'>${SEQ}</field></record></stresstest>"));
+
+    StressManager manager = new StressManager(config);
+    manager.initialize();
+    assertEquals(0, manager.runTests());
+
+    List<String> connects = gunzipLines(runFolder().resolve("operations.csv.gz")).stream()
+        .filter(r -> r.contains(",orders.connect,")).collect(java.util.stream.Collectors.toList());
+    assertFalse(connects.isEmpty());
+    assertTrue(connects.stream().allMatch(r -> r.split(",")[2].equals("db.xml")), connects.toString());
+  }
+
+  @Test
   void everyRunGetsAResultsFolderForAnalysis() throws Exception {
     StressConfig config = baseConfig();
     config.setCmdPort(StressConfig.DISABLED);

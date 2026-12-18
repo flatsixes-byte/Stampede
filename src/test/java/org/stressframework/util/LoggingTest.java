@@ -48,5 +48,10 @@ class LoggingTest {
     assertTrue(out.contains("[FINE] org.mongodb.driver.protocol.command - Command \"find\" succeeded"), out);
     assertFalse(out.contains("hidden"), out);
     assertEquals("WARNING", Logging.changedLevels().get("org.mongodb.driver"));
+
+    Logging.setLevel("org.example.parent", Level.FINE);
+    assertEquals("FINE", Logging.effectiveLevel("org.example.parent.child"), "children follow their parent");
+    assertEquals("WARNING", Logging.effectiveLevel("org.example.other"), "the root's level otherwise");
+    assertEquals("FINE", Logging.explicitLevels().get("org.example.parent"));
   }
 }
