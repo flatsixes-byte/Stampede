@@ -9,7 +9,7 @@
   <target>orders</target>
   <logoption>failures</logoption>
   <logfilename>auto</logfilename>
-  <operation-name>mongo-mix</operation-name>
+  <operation-name>mongo-mix-profile</operation-name>   <!-- its own name: its response times (from the profile's schedule) are reported apart from crud-mix.xml's -->
   <load arrivals="poisson">
     <stage duration="30s" rate="200"/>       <!-- steady -->
     <stage duration="60s" to-rate="2000"/>   <!-- ramp up -->

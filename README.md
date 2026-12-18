@@ -19,11 +19,16 @@ mvn package                    # builds target/stampede-1.0-SNAPSHOT.jar (+ targ
 ./run-sample.sh                # runs config/samples/stress-config.xml using the built-in SleepTester
 ```
 
+The run scripts open the telemetry web page (`http://localhost:26669/`) in
+your browser once the run is up, when started from a terminal (not when the
+output goes to a file or a pipe, as in CI). Add `--no-browser` to skip it,
+or set `STAMPEDE_NO_BROWSER=1` in your shell profile to turn it off for good.
+
 While it runs:
 
 ```sh
 telnet localhost 26666         # control port: help, status, stats, maxusers 8, shutdown ...
-open http://localhost:26669/   # telemetry web page (also /telemetry.json)
+open http://localhost:26669/   # telemetry web page (also /telemetry.json), if it did not open itself
 ```
 
 To run one or more test files directly, without a stress config:

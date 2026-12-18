@@ -8,6 +8,7 @@
 #   ./run-mongo-local.sh --profile-demo  # 3-minute run with a load profile: ramp, hold, spike
 #   ./run-mongo-local.sh --tests    # unit tests, including the ones that need a server
 #   ./run-mongo-local.sh --build    # rebuild the jar first (after changing the code)
+#   ./run-mongo-local.sh --no-browser  # don't open the telemetry page (it opens by default from a terminal)
 # Anything else is passed on to StressTestMain, e.g. -l 3 to loop three times.
 #
 # The server is set in config/samples/mongodb/connectInfo.xml
@@ -25,7 +26,8 @@ while [ $# -gt 0 ]; do
     --build) build=true ;;
     --stall-demo) stall_demo=true ;;
     --profile-demo) profile_demo=true ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --no-browser) export STAMPEDE_NO_BROWSER=1 ;;   # don't open the telemetry page
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) break ;;
   esac
   shift
