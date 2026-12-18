@@ -116,7 +116,7 @@ class StressManagerTest {
         "<stresstest><testtype>CRUDTester</testtype><adapter>memory</adapter>"
             + "<connection><database>shop</database></connection><target>orders</target>"
             + "<iterations>3</iterations><toscreen>false</toscreen><operation-name>orders</operation-name>"
-            + "<parameters><param name='mode'>insert</param></parameters>"
+            + "<parameters><param name='mode'>lifecycle</param></parameters>"
             + "<record><field name='_id' type='long' key='true'>${SEQ}</field></record></stresstest>"));
 
     StressManager manager = new StressManager(config);

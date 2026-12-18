@@ -102,9 +102,15 @@ public abstract class DatabaseTester extends IterativeStressTester {
     }
     autoReconnect = testData.getBooleanParameter("auto-reconnect", true);
 
+    // connection-mode: the test's own, else the connection file's (so it is
+    // set in one place with the rest of the connection), else the adapter's
+    DatabaseConnectionInfo info = resolveConnectionInfo();
     String modeText = testData.getParameter("connection-mode");
+    if (modeText == null) {
+      modeText = info.getOption("connection-mode");
+    }
     ConnectionMode mode = modeText == null ? defaults.preferredConnectionMode() : ConnectionMode.parse(modeText);
-    connection = new DatabaseConnection(adapterName, resolveConnectionInfo(), mode, getOperationName());
+    connection = new DatabaseConnection(adapterName, info, mode, getOperationName());
     connection.setTestFile(getTestFileName());
     if (mode != ConnectionMode.PER_ITERATION) {
       connection.open();

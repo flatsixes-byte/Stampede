@@ -30,6 +30,7 @@
     <server-selection-timeout>15000</server-selection-timeout>   <!-- allow for DNS + TLS over the internet -->
     <connect-timeout>15000</connect-timeout>
     <max-pool-size>50</max-pool-size>
+    <connection-mode>per-thread</connection-mode>   <!-- a MongoClient per user: many connections on the server (shared: one for all) -->
     <app-name>stampede</app-name>            <!-- shows in Atlas Real-Time Performance and logs -->
     <!-- <write-concern>majority</write-concern>  (Atlas default) -->
   </server>

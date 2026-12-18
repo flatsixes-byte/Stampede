@@ -285,7 +285,7 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
     for (Map.Entry<String, Map<String, String>> row : rows.entrySet()) {
       body.append("<tr><td>").append(esc(threadLabel(row.getKey(), row.getValue().get("testname")))).append("</td>");
       for (String c : columns) {
-        body.append("<td>").append(esc(row.getValue().getOrDefault(c, ""))).append("</td>");
+        body.append(cell(c, row.getValue().getOrDefault(c, "")));
       }
       body.append("</tr>");
     }
@@ -294,6 +294,15 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
         + " and are finished before the users (0, 1, ...) start.</p>");
     body.append(abandonedTable(telemetryData));
     return page(title + " - Thread Status", body.toString(), true);
+  }
+
+  /** A table cell; a test file shows its name, with the full path on hover. */
+  static String cell(String column, String value) {
+    if ("testfile".equals(column) && !value.isEmpty()) {
+      String name = value.substring(Math.max(value.lastIndexOf('/'), value.lastIndexOf('\\')) + 1);
+      return "<td title=\"" + esc(value) + "\">" + esc(name) + "</td>";
+    }
+    return "<td>" + esc(value) + "</td>";
   }
 
   private static final String[][] ABANDONED_COLUMNS = {
@@ -332,7 +341,7 @@ public class TelemetryWatcher implements TelemetryObserver, CommandHandler {
       sb.append("<tr").append(stuck ? " style=\"background:#fdd\"" : "").append("><td>")
           .append(esc(row.getKey())).append("</td>");
       for (String[] c : ABANDONED_COLUMNS) {
-        sb.append("<td>").append(esc(row.getValue().getOrDefault(c[0], ""))).append("</td>");
+        sb.append(cell(c[0], row.getValue().getOrDefault(c[0], "")));
       }
       sb.append("</tr>");
     }
