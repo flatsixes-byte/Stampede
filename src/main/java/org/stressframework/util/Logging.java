@@ -71,6 +71,33 @@ public final class Logging {
     CHANGED.put(name, logger);
   }
 
+  /**
+   * The level {@code name} logs at now: its own, or else the nearest
+   * parent's (org.mongodb.driver.connection follows org.mongodb.driver).
+   */
+  public static String effectiveLevel(String name) {
+    configure();
+    for (Logger l = Logger.getLogger(name == null ? "" : name); l != null; l = l.getParent()) {
+      if (l.getLevel() != null) {
+        return l.getLevel().getName();
+      }
+    }
+    return Level.INFO.getName(); // java.util.logging's own default
+  }
+
+  /** Every level set by name: the changed loggers, and the root as "". */
+  public static Map<String, String> explicitLevels() {
+    configure();
+    Map<String, String> m = new TreeMap<>();
+    m.put("", effectiveLevel(""));
+    CHANGED.forEach((name, logger) -> {
+      if (logger.getLevel() != null) {
+        m.put(name, logger.getLevel().getName());
+      }
+    });
+    return m;
+  }
+
   /** The loggers whose level was changed, by name, with their levels. */
   public static Map<String, String> changedLevels() {
     Map<String, String> m = new TreeMap<>();

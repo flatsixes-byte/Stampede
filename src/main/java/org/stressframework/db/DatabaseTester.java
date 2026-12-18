@@ -105,6 +105,7 @@ public abstract class DatabaseTester extends IterativeStressTester {
     String modeText = testData.getParameter("connection-mode");
     ConnectionMode mode = modeText == null ? defaults.preferredConnectionMode() : ConnectionMode.parse(modeText);
     connection = new DatabaseConnection(adapterName, resolveConnectionInfo(), mode, getOperationName());
+    connection.setTestFile(getTestFileName());
     if (mode != ConnectionMode.PER_ITERATION) {
       connection.open();
     }
